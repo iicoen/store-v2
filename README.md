@@ -1,6 +1,11 @@
-# Online Store
+# Online Store – Version 2
 
-A full-stack online store built as a final project with React, Node.js, Express, and MySQL.
+A full-stack online store built with React, Node.js, Express, and MySQL.
+
+This is the ongoing version. It started as a copy of [version 1](https://github.com/iicoen/store), which was built as a final project and stays unchanged.
+
+- [CHANGELOG.md](CHANGELOG.md): what each update added
+- [ROADMAP.md](ROADMAP.md): what is planned next
 
 ## Features
 
@@ -17,7 +22,7 @@ Payment is a demo: no charge is made and card details are not stored. Card detai
 
 ## Tech stack
 
-- Frontend: React, React Router, Axios, Material UI, Chakra UI
+- Frontend: React, React Router, Axios, Material UI
 - Backend: Node.js, Express, JWT, bcrypt, Nodemailer, PDFKit
 - Database: MySQL
 
@@ -36,9 +41,11 @@ database/          MySQL schema (structure only, no application data)
 Create a MySQL database, then import the schema:
 
 ```bash
-mysql -u root -p -e "CREATE DATABASE store;"
-mysql -u root -p store < database/schema.sql
+mysql -u root -p -e "CREATE DATABASE store_v2;"
+mysql -u root -p store_v2 < database/schema.sql
 ```
+
+Use a separate database from version 1, so that changes here cannot affect it.
 
 The schema contains table structure only. It does not include customer, user, order, or invoice data.
 
