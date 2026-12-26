@@ -91,7 +91,7 @@ const PreviousInvoices = () => {
                       sx={{ direction: "rtl", textAlign: "right" }}
 >
               <ListItemText
-                primary={`חשבונית #${invoice.invoice_id} - ₪${invoice.total_amount}`}
+                primary={`הזמנה בסך ₪${invoice.total_amount}`}
                
                 secondary={`תאריך: ${new Date(invoice.created_at).toLocaleString("he-IL")} `}
    
@@ -115,7 +115,7 @@ const PreviousInvoices = () => {
       {selectedInvoiceId && (
         <div className="invoice-details-container">
           <Typography variant="h6" gutterBottom className="invoice-details-header">
-            פרטי חשבונית #{selectedInvoiceId}
+            פרטי ההזמנה מתאריך {new Date(invoices.find((invoice) => invoice.invoice_id === selectedInvoiceId)?.created_at).toLocaleString("he-IL")}
           </Typography>
           <List className="invoice-details-list">
             {selectedInvoiceItems.map((item, index) => (
