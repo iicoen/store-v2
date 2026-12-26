@@ -98,10 +98,7 @@ CREATE TABLE `passwordresets` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-DELIMITER ;;
-CREATE TRIGGER `update_users_identity` AFTER UPDATE ON `customers` FOR EACH ROW BEGIN
+CREATE TRIGGER `update_users_identity` AFTER UPDATE ON `customers` FOR EACH ROW
     UPDATE users
     SET identity_number = NEW.identity_number
     WHERE customer_id = NEW.customer_id;
-END ;;
-DELIMITER ;

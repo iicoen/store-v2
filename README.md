@@ -31,23 +31,22 @@ Payment is a demo: no charge is made and card details are not stored. Card detai
 ```text
 frontend/          React application
 backend/server/    Express API
-database/          MySQL schema (structure only, no application data)
+  routes/          API routes, one file per topic
+  scripts/         Database update script
+database/          Database updates (migrations) and optional demo data
 ```
 
 ## Getting started
 
 ### 1. Create the database
 
-Create a MySQL database, then import the schema:
+Create an empty MySQL database. The tables are created in step 2.
 
 ```bash
 mysql -u root -p -e "CREATE DATABASE store_v2;"
-mysql -u root -p store_v2 < database/schema.sql
 ```
 
 Use a separate database from version 1, so that changes here cannot affect it.
-
-The schema contains table structure only. It does not include customer, user, order, or invoice data.
 
 ### 2. Configure the backend
 
@@ -56,8 +55,11 @@ Copy `backend/server/.env.example` to `backend/server/process.env` and fill in y
 ```bash
 cd backend/server
 npm install
+npm run migrate
 npm start
 ```
+
+`npm run migrate` creates the tables, or updates an existing database without deleting its data. Run it again after every `git pull`.
 
 The API runs on `http://localhost:3001` by default.
 
@@ -110,6 +112,12 @@ Optional demo categories and products are in `database/seed.sql`. It contains no
 
 Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
 
+## Changing the database
+
+Every change to the tables is a new numbered file in `database/migrations`, for example `002_add_stores.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+
+If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
+
 ## Tests
 
 ```bash
@@ -117,15 +125,15 @@ cd backend/server
 npm test
 ```
 
-The API tests need a separate, empty MySQL database whose name ends with `_test`, with `database/schema.sql` imported. **They delete all data in that database.** They are skipped unless `TEST_DB_NAME` is set:
+The API tests need a separate, empty MySQL database whose name ends with `_test`. The tests create the tables themselves. **They delete all data in that database.** They are skipped unless `TEST_DB_NAME` is set:
 
 ```bash
-TEST_DB_NAME=store_test npm test                      # macOS / Linux
-$env:TEST_DB_NAME="store_test"; npm test              # Windows PowerShell
+TEST_DB_NAME=store_v2_test npm test                   # macOS / Linux
+$env:TEST_DB_NAME="store_v2_test"; npm test           # Windows PowerShell
 ```
 
 Frontend: `cd frontend && npm test`.
 
 ## Deployment notes
 
-Deploy the React frontend and Express backend as separate services, or serve the frontend build from a static host. Provision a MySQL database, import `database/schema.sql`, and set the backend environment variables in the hosting platform. Set `REACT_APP_API_URL` to the public backend URL before building the frontend. The database starts empty unless you optionally run `database/seed.sql`; register the admin user with `ADMIN_EMAIL`, then add categories and products from the admin area.
+Deploy the React frontend and Express backend as separate services, or serve the frontend build from a static host. Provision a MySQL database, set the backend environment variables in the hosting platform, and run `npm run migrate` in `backend/server`. Set `REACT_APP_API_URL` to the public backend URL before building the frontend. The database starts empty unless you optionally run `database/seed.sql`; register the admin user with `ADMIN_EMAIL`, then add categories and products from the admin area.

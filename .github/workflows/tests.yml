@@ -31,14 +31,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Import the schema
+      - run: npm ci
+        working-directory: backend/server
+      - name: Clear the MySQL password cache
         run: |
-          mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/schema.sql
+          # מנקה את זיכרון הסיסמאות של MySQL, כדי לבדוק חיבור ראשון כמו אחרי הפעלת המחשב
+          mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" -e "FLUSH PRIVILEGES"
+      - name: Build the tables
+        run: npm run migrate
+        working-directory: backend/server
+        env:
+          DB_NAME: store_test
+      - name: Check the demo data
+        run: |
           mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" store_test < database/seed.sql
           # מנקה את זיכרון הסיסמאות של MySQL, כדי לבדוק חיבור ראשון כמו אחרי הפעלת המחשב
           mysql -h 127.0.0.1 -uroot -p"$DB_PASSWORD" -e "FLUSH PRIVILEGES"
-      - run: npm ci
-        working-directory: backend/server
       - run: npm test
         working-directory: backend/server
 

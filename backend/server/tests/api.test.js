@@ -14,6 +14,11 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   process.env.EMAIL_USER = "";
   process.env.EMAIL_PASS = "";
 
+  // בונה את הטבלאות במסד ריק, ומריץ עדכונים חדשים במסד קיים
+  const { migrate } = require("../scripts/migrate");
+  await migrate();
+  assert.deepEqual(await migrate(), []); // הרצה נוספת לא משנה כלום
+
   const db = require("../config/database");
   const app = require("../server");
   const [[{ name }]] = await db.promise().query("SELECT DATABASE() AS name");
