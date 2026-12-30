@@ -92,10 +92,13 @@ Backend (`backend/server/process.env`):
 - `DB_USER`
 - `DB_PASSWORD`
 - `DB_NAME`
+- `DB_PORT` — default 3306. TiDB Cloud uses 4000.
+- `DB_SSL` — set to `true` for a cloud database. The connection is encrypted and the server certificate is verified.
 - `DB_CONNECTION_LIMIT` — maximum simultaneous database connections (default 10).
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
+- `MAIL_URL`, `MAIL_KEY` — optional. When both are set, emails go through the Google script in `backend/mail-script` instead of SMTP. Needed on hosts that block SMTP, such as Render's free plan.
 - `ADMIN_EMAIL` — email of the main admin, who can manage every store and appoint store managers. Register in the store with this email, log in, and click "מעבר למצב מנהל". The first time, and on every new browser, a confirmation link is sent to this address; open it in that browser. The browser is then trusted for 30 days. This requires working `EMAIL_USER`, `EMAIL_PASS`, and `FRONTEND_URL` values.
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
@@ -129,9 +132,11 @@ The browser reads the file and sends only the rows. The server checks every row,
 
 ## Changing the database
 
-Every change to the tables is a new numbered file in `database/migrations`, for example `004_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+Every change to the tables is a new numbered file in `database/migrations`, for example `005_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
 
 If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
+
+A new, empty TiDB cloud database is built from `database/cloud_schema.sql` instead, because TiDB has no triggers and cannot run file 002. Files after the ones listed at its top run normally, so they must work in both MySQL and TiDB: no triggers, and never add a column and an index on it in the same `ALTER TABLE`.
 
 ## Tests
 
@@ -150,5 +155,7 @@ $env:TEST_DB_NAME="store_v2_test"; npm test           # Windows PowerShell
 Frontend: `cd frontend && npm test`.
 
 ## Deployment notes
+
+`render.yaml` describes a free deployment on Render with a TiDB Cloud database. Secrets are entered in the Render dashboard, never in the file. This setup has been prepared and tested locally, but not deployed yet.
 
 Deploy the React frontend and Express backend as separate services, or serve the frontend build from a static host. Provision a MySQL database, set the backend environment variables in the hosting platform, and run `npm run migrate` in `backend/server`. Set `REACT_APP_API_URL` to the public backend URL before building the frontend. The database starts empty unless you optionally run `database/seed.sql`; register the admin user with `ADMIN_EMAIL`, then add categories and products from the admin area.

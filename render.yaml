@@ -1,0 +1,49 @@
+# הגדרת הפריסה של גרסה 2 ב-Render, במסלול החינמי.
+# sync: false = ערך שממלאים בעצמנו באתר של Render. סודות לא נכתבים כאן.
+services:
+  - type: web
+    name: store-v2-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: master
+    buildCommand: cd backend/server && npm ci
+    startCommand: cd backend/server && npm run migrate && npm start
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass # רק אחרי שהבדיקות בגיטהאב עברו
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: DB_SSL, value: "true" }
+      - { key: DB_PORT, value: "4000" }
+      - { key: DB_CONNECTION_LIMIT, value: "5" }
+      - { key: SECRET_KEY, generateValue: true }
+      - { key: DB_HOST, sync: false }
+      - { key: DB_USER, sync: false }
+      - { key: DB_PASSWORD, sync: false }
+      - { key: DB_NAME, sync: false }
+      - { key: MAIL_URL, sync: false }
+      - { key: MAIL_KEY, sync: false }
+      - { key: ADMIN_EMAIL, sync: false }
+      - { key: FRONTEND_URL, sync: false }
+      - { key: CORS_ORIGIN, sync: false }
+
+  - type: web
+    name: store-v2-site
+    runtime: static
+    branch: master
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: ./frontend/build
+    autoDeployTrigger: checksPass
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: CI, value: "false" } # אזהרת קוד לא עוצרת את הבנייה
+      - { key: REACT_APP_API_URL, sync: false }
+    # כל כתובת פנימית של האתר, למשל מקישור במייל, מגיעה לאותו דף
+    routes:
+      - { type: rewrite, source: /*, destination: /index.html }
+    headers:
+      - { path: /*, name: X-Frame-Options, value: DENY }
+      - { path: /*, name: X-Content-Type-Options, value: nosniff }
+      # כתובת של איפוס סיסמה מכילה קוד סודי, ולכן היא לא נשלחת לאתרים אחרים
+      - { path: /*, name: Referrer-Policy, value: no-referrer }

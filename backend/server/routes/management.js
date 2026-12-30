@@ -182,13 +182,21 @@ router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const { error: inputError, values } = parseCustomer(req.body);
   if (inputError) return res.status(400).json({ message: inputError });
   try {
-    const [result] = await db.promise().query(
-      `UPDATE customers 
-      SET email_verified_at = IF(email <=> ?, email_verified_at, NULL),
-          first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ?
-      WHERE customer_id = ? AND store_id = ?`,
-      [values[5], ...values, customerId, req.store.store_id]
-    );
+    const result = await db.withTransaction(async (connection) => {
+      const [updated] = await connection.query(
+        `UPDATE customers 
+        SET email_verified_at = IF(email <=> ?, email_verified_at, NULL),
+            first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ?
+        WHERE customer_id = ? AND store_id = ?`,
+        [values[5], ...values, customerId, req.store.store_id]
+      );
+      // תעודת הזהות שמורה גם בטבלת הכניסה, ושתיהן חייבות להתעדכן יחד
+      await connection.query(
+        "UPDATE users SET identity_number = ? WHERE customer_id = ? AND store_id = ?",
+        [values[2], customerId, req.store.store_id]
+      );
+      return updated;
+    });
     if (result.affectedRows === 0) return res.status(404).json({ message: "הלקוח לא נמצא" });
     res.json({ message: 'Customer updated successfully' });
   } catch (error) {

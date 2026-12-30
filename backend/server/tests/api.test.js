@@ -2,6 +2,8 @@
 // לכן הן רצות רק מול מסד ששמו מסתיים ב-_test, ואחרת מדלגות.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const testDb = process.env.TEST_DB_NAME || "";
 const enabled = testDb.endsWith("_test");
@@ -49,6 +51,29 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     call("POST", "/register", { body: { first_name: "בדיקה", last_name: "לקוח", identity_number, email, password: "Test1234" } });
   const login = async (identifier) => (await call("POST", "/login", { body: { identifier, password: "Test1234" } })).body.token;
   const stockOf = async (id) => (await call("GET", "/api/products")).body.find((p) => p.product_id === id).quantity_in_stock;
+
+  await t.test("המבנה למסד בענן זהה לתוצאת העדכונים", async () => {
+    const sql = fs.readFileSync(path.join(__dirname, "../../../database/cloud_schema.sql"), "utf8");
+    const cloudTables = sql.match(/^CREATE TABLE [\s\S]*?;$/gm).map((table) => table.replace(" /*T![auto_id_cache] AUTO_ID_CACHE=1 */;", ""));
+    const included = /^-- Includes: (.+)$/m.exec(sql)[1].split(", ");
+    const [applied] = await db.promise().query("SELECT filename FROM schema_migrations ORDER BY filename");
+    // עדכון חדש רץ בענן אחרי הקובץ, ולכן משווים רק כשהקובץ כולל את כולם
+    if (applied.length !== included.length) return;
+    assert.deepEqual(applied.map((row) => row.filename), included);
+    const [tables] = await db.promise().query("SHOW TABLES");
+    assert.equal(cloudTables.length, tables.length - 1); // בלי schema_migrations
+    for (const table of cloudTables) {
+      const name = /`(\w+)`/.exec(table)[1];
+      const [[real]] = await db.promise().query("SHOW CREATE TABLE ??", [name]);
+      assert.equal(table, real["Create Table"].replace(/ AUTO_INCREMENT=\d+/, ""));
+    }
+  });
+
+  await t.test("השרת והמסד מדברים באותה שעה, ובדיקת החיים עובדת", async () => {
+    const [[{ now }]] = await db.promise().query("SELECT NOW() AS now");
+    assert.ok(Math.abs(Date.now() - now.getTime()) < 5000);
+    assert.equal((await fetch(`${root}/health`)).status, 200);
+  });
 
   assert.equal((await register("a@example.com", "111111118")).status, 201);
   assert.equal((await register("b@example.com", "222222226")).status, 201);
@@ -221,6 +246,16 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 200);
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 400);
     assert.ok(await login("new@example.com"));
+  });
+
+  await t.test("שינוי תעודת זהות מעדכן גם את הכניסה, ובכפילות שום דבר לא משתנה", async () => {
+    const { customer_id: id } = (await call("GET", "/api/admin/customers", { token: admin })).body.find((c) => c.email === "new@example.com");
+    const save = (identity_number) =>
+      call("PUT", `/api/admin/customers/${id}`, { token: admin, body: { first_name: "חדש", last_name: "לקוח", email: "new@example.com", identity_number } });
+    assert.equal((await save("444444442")).status, 200);
+    assert.ok(await login("444444442"));
+    assert.equal((await save("222222226")).status, 409);
+    assert.ok(await login("444444442"));
   });
 
   await t.test("קטגוריות: שינוי שם, ומחיקה שלא מוחקת מוצרים", async () => {

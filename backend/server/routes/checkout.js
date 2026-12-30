@@ -2,12 +2,11 @@ const express = require("express");
 const router = express.Router();
 const fs = require("fs");
 const path = require("path");
-const nodemailer = require("nodemailer");
 const PDFDocument = require("pdfkit");
-const moment = require("moment");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
 const { writeHebrew } = require("../utils/hebrewPdf");
+const mailer = require("../utils/mailer");
 const db = require("../config/database");
 
 function resolveInvoiceFontPath() {
@@ -20,6 +19,10 @@ function resolveInvoiceFontPath() {
   ].filter(Boolean);
   return candidates.find((candidate) => fs.existsSync(candidate)) || null;
 }
+
+// בענן השעון הוא בדרך כלל UTC, ולכן כותבים במפורש שעון ישראל
+const formatInvoiceDate = (date) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" }).format(date).replace(",", "");
 
 async function createInvoicePdf({ invoiceId, items, totalAmount }) {
   const fontPath = resolveInvoiceFontPath();
@@ -42,7 +45,7 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
     doc.moveDown();
     doc.fontSize(12);
     writeHebrew(doc, `מספר חשבונית: ${invoiceId}`);
-    writeHebrew(doc, `תאריך: ${moment().format("DD/MM/YYYY HH:mm")}`);
+    writeHebrew(doc, `תאריך: ${formatInvoiceDate(new Date())}`);
     doc.moveDown();
     doc.fontSize(14);
     writeHebrew(doc, "מוצרים", { align: "center" });
@@ -63,20 +66,8 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
 }
 
 async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }) {
-  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-    const error = new Error("Email is not configured");
-    error.code = "EMAIL_NOT_CONFIGURED";
-    throw error;
-  }
-
   const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount });
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-  });
-
-  await transporter.sendMail({
-    from: process.env.EMAIL_USER,
+  await mailer.sendMail({
     to: customerEmail,
     subject: `חשבונית מס #${invoiceId}`,
     html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
@@ -213,3 +204,4 @@ router.post("/validatePayment", authenticateToken, (req, res) => {
 
 module.exports = router;
 module.exports.createInvoicePdf = createInvoicePdf;
+module.exports.formatInvoiceDate = formatInvoiceDate;

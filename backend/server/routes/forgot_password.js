@@ -1,7 +1,7 @@
 const express = require("express");
-const nodemailer = require("nodemailer");
 const crypto = require("crypto");
 const db = require("../config/database");
+const mailer = require("../utils/mailer");
 const { authDebug, maskEmail } = require("../utils/authDebug");
 const { sanitizeEmailInput } = require("../utils/normalizeEmail");
 const { storeUrl } = require("../utils/storeUrl");
@@ -60,13 +60,7 @@ router.post("/", async (req, res) => {
     );
     authDebug("forgot:token-insert", { affectedRows: insertResult.affectedRows, insertId: insertResult.insertId });
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-    });
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
+    await mailer.sendMail({
       to: email,
       subject: "Password Reset",
       html: `<div style="font-family: Arial, sans-serif; direction: rtl; text-align: right; background-color: #f9f9f9; padding: 20px; border: 1px solid #ddd; border-radius: 5px;">

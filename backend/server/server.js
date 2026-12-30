@@ -23,6 +23,9 @@ app.use(express.json());
 // בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
+// שירות הענן בודק כאן שהשרת חי. בלי פנייה למסד, כדי לא לבזבז את המכסה שלו
+app.get("/health", (req, res) => res.json({ ok: true }));
+
 // כל המסלולים של חנות נמצאים תחת /stores/<שם החנות>
 const storeRouter = express.Router();
 app.use("/stores/:storeSlug", resolveStore, storeRouter);
