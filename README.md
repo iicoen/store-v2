@@ -84,6 +84,8 @@ Several stores share one site and one database. The store name is the first part
 
 `npm run migrate` creates the first store, `main`, and moves existing data into it. Every table has a `store_id` column, and every query must filter by `req.store.store_id`. The foreign keys include `store_id`, so the database rejects links between different stores. Customers have a separate account in each store, and a login to one store is not valid in another.
 
+A manager can close a store under "הגדרות חנות" in the admin area. The API then answers `423` unless the request carries the store's code in the `X-Store-Code` header. Login, password reset and the admin area stay open. The same screen controls the "demo site" line, which also marks invoices as demo documents.
+
 ## Environment variables
 
 Backend (`backend/server/process.env`):
@@ -105,6 +107,7 @@ Backend (`backend/server/process.env`):
 - `PORT` — backend port. Cloud platforms usually provide this automatically.
 - `TRUST_PROXY` — the number of proxies in front of the backend, so login limits count each visitor separately (`3` on Render). Too low groups visitors together; too high lets a visitor fake their address.
 - `AUTH_RATE_LIMIT` — failed login, registration, or password-reset requests allowed per address every 15 minutes (default 20).
+- `CODE_RATE_LIMIT` — wrong store access codes allowed per address every 15 minutes (default 30).
 
 Frontend (`frontend/.env`):
 
@@ -132,7 +135,7 @@ The browser reads the file and sends only the rows. The server checks every row,
 
 ## Changing the database
 
-Every change to the tables is a new numbered file in `database/migrations`, for example `005_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+Every change to the tables is a new numbered file in `database/migrations`, for example `006_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
 
 If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
 

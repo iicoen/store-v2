@@ -8,6 +8,7 @@ const cors = require("cors");
 const db = require("./config/database");
 const { createAuthLimiter } = require("./middlewares/rateLimit");
 const { resolveStore } = require("./middlewares/store");
+const { requireStoreCode } = require("./middlewares/storeAccess");
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -31,7 +32,16 @@ app.get("/health", (req, res) => res.json({ ok: true }));
 const storeRouter = express.Router();
 app.use("/stores/:storeSlug", resolveStore, storeRouter);
 
-storeRouter.get("/", (req, res) => res.json({ slug: req.store.slug, store_name: req.store.store_name }));
+// חנות סגורה: הבדיקה לפני כל המסלולים, כדי שמסלול חדש ייחסם מעצמו
+storeRouter.use(requireStoreCode);
+
+storeRouter.get("/", (req, res) => {
+  const { slug, store_name, demo_notice, is_locked } = req.store;
+  res.json({ slug, store_name, demo_notice: Boolean(demo_notice), is_locked: Boolean(is_locked) });
+});
+
+// האתר בודק כאן אם הקוד שבדפדפן נכון. מי שהגיע לכאן כבר עבר את הבדיקה
+storeRouter.get("/api/access", (req, res) => res.json({ ok: true }));
 
 // הגבלת ניסיונות כניסה, הרשמה ואיפוס סיסמה
 storeRouter.use(["/login", "/api/admin/enter", "/api/admin/verify-link"], createAuthLimiter());

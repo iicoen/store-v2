@@ -24,7 +24,11 @@ function resolveInvoiceFontPath() {
 const formatInvoiceDate = (date) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", dateStyle: "short", timeStyle: "short" }).format(date).replace(",", "");
 
-async function createInvoicePdf({ invoiceId, items, totalAmount }) {
+// כשמוצגת בחנות השורה "אתר הדגמה", גם החשבונית מסומנת כהדגמה
+const documentName = (isDemo) => (isDemo ? "חשבונית הדגמה" : "חשבונית מס");
+const DEMO_TEXT = "אינה מסמך מס. לא בוצעה מכירה ולא בוצע חיוב";
+
+async function createInvoicePdf({ invoiceId, items, totalAmount, isDemo }) {
   const fontPath = resolveInvoiceFontPath();
   if (!fontPath) {
     const error = new Error("Invoice font not found");
@@ -41,9 +45,10 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
 
     doc.registerFont("hebrew", fontPath);
     doc.font("hebrew").fontSize(20);
-    writeHebrew(doc, "חשבונית מס", { align: "center" });
-    doc.moveDown();
+    writeHebrew(doc, documentName(isDemo), { align: "center" });
     doc.fontSize(12);
+    if (isDemo) writeHebrew(doc, DEMO_TEXT, { align: "center" });
+    doc.moveDown();
     writeHebrew(doc, `מספר חשבונית: ${invoiceId}`);
     writeHebrew(doc, `תאריך: ${formatInvoiceDate(new Date())}`);
     doc.moveDown();
@@ -65,18 +70,19 @@ async function createInvoicePdf({ invoiceId, items, totalAmount }) {
   });
 }
 
-async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail }) {
-  const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount });
+async function sendInvoiceEmail({ invoiceId, items, totalAmount, customerEmail, isDemo }) {
+  const name = documentName(isDemo);
+  const pdfBuffer = await createInvoicePdf({ invoiceId, items, totalAmount, isDemo });
   await mailer.sendMail({
     to: customerEmail,
-    subject: `חשבונית מס #${invoiceId}`,
+    subject: `${name} #${invoiceId}`,
     html: `<div dir="rtl" style="font-family: Arial, sans-serif; text-align: right;">
-      <h1>חשבונית מס</h1>
+      <h1>${name}</h1>
       <p>שלום,</p>
-      <p>מצורפת חשבונית מס עבור הרכישה שלך.</p>
+      <p>מצורפת ${name} עבור ההזמנה שלך.</p>
       <p><strong>מספר חשבונית:</strong> ${invoiceId}</p>
       <p>סך הכל לתשלום: <strong>${Number(totalAmount).toFixed(2)} ש"ח</strong></p>
-      <p>תודה על הקנייה!</p>
+      <p>${isDemo ? `זו הזמנת הדגמה. החשבונית ${DEMO_TEXT}.` : "תודה על הקנייה!"}</p>
     </div>`,
     attachments: [{ filename: `invoice_${invoiceId}.pdf`, content: pdfBuffer }],
   });
@@ -165,7 +171,7 @@ router.post("/checkout", authenticateToken, async (req, res) => {
   // המייל נשלח אחרי השמירה, ולכן תקלה במייל לא מבטלת את ההזמנה
   let emailWarning = null;
   try {
-    await sendInvoiceEmail({ ...order, customerEmail: req.user.email });
+    await sendInvoiceEmail({ ...order, customerEmail: req.user.email, isDemo: Boolean(req.store.demo_notice) });
   } catch (emailError) {
     emailWarning = emailError.code || "INVOICE_EMAIL_FAILED";
     console.error("Invoice email failed:", emailWarning, emailError.message);

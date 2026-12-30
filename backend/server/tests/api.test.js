@@ -13,6 +13,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   process.env.SECRET_KEY = "test-secret";
   process.env.ADMIN_EMAIL = "admin@example.com";
   process.env.AUTH_RATE_LIMIT = "1000";
+  process.env.CODE_RATE_LIMIT = "3";
   process.env.EMAIL_USER = "";
   process.env.EMAIL_PASS = "";
 
@@ -30,6 +31,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     await db.promise().query(`DELETE FROM ${table}`);
   }
   await db.promise().query("DELETE FROM stores WHERE slug <> 'main'");
+  await db.promise().query("UPDATE stores SET demo_notice = 1, is_locked = 0, access_code = NULL");
   const server = app.listen(0);
   const root = `http://localhost:${server.address().port}`;
   t.after(() => {
@@ -39,10 +41,10 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   });
 
   // כל הבדיקות פונות לחנות main, אלא אם נמסרה חנות אחרת
-  const call = async (method, path, { token, body, store = "main" } = {}) => {
+  const call = async (method, path, { token, body, store = "main", code } = {}) => {
     const response = await fetch(`${root}/stores/${store}${path}`, {
       method,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(code ? { "X-Store-Code": code } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: await response.json() };
@@ -548,6 +550,55 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
       assert.equal((await other("POST", "/login", { body: { identifier: "a@example.com", password: "Changed123" } })).status, 200);
       assert.ok(await login("a@example.com"));
     });
+  });
+
+  await t.test("שורת הדגמה וחנות סגורה עם קוד", async () => {
+    const save = (body, token = admin) => call("PUT", "/api/admin/settings", { token, body });
+    const info = async () => (await call("GET", "/")).body;
+    const CODE = "Friends-2026";
+
+    // ברירת המחדל: החנות פתוחה עם שורת הדגמה, ורק מנהל משנה
+    assert.deepEqual(await info(), { slug: "main", store_name: "החנות שלנו", demo_notice: true, is_locked: false });
+    assert.equal((await save({ isLocked: false }, a)).status, 403);
+    assert.equal((await call("GET", "/api/admin/settings", { token: a })).status, 403);
+    assert.equal((await save({ demoNotice: "no" })).status, 400);
+    assert.equal((await save({ isLocked: true })).status, 400); // אין עדיין קוד
+    for (const accessCode of ["abc", "קוד בעברית", "with space", 1234567]) {
+      assert.equal((await save({ isLocked: true, accessCode })).status, 400);
+    }
+    assert.equal((await save({ demoNotice: false })).status, 200);
+    assert.equal((await info()).demo_notice, false);
+    const saved = await save({ demoNotice: true, isLocked: true, accessCode: CODE });
+    assert.deepEqual(saved.body, { demoNotice: true, isLocked: true, accessCode: CODE });
+
+    // בלי קוד הכול חסום, גם ללקוח מחובר וגם באותיות גדולות
+    assert.equal((await info()).is_locked, true);
+    assert.equal(JSON.stringify(await info()).includes(CODE), false);
+    for (const path of ["/api/products", "/API/Products", "/api/categories", "/api/access", "/api/cart", "/api/invoices"]) {
+      assert.equal((await call("GET", path, { token: a })).status, 423);
+    }
+    for (const path of ["/register", "/verify-token", "/updateCart", "/api/checkout", "/api/validatePayment"]) {
+      assert.equal((await call("POST", path, { token: a, body: {} })).status, 423);
+    }
+
+    // עם הקוד הכול רגיל. חנות אחרת לא מושפעת
+    assert.equal((await call("GET", "/api/access", { code: CODE })).status, 200);
+    assert.equal((await call("GET", "/api/cart", { token: a, code: CODE })).status, 200);
+    assert.equal((await call("GET", "/api/products", { store: "other" })).status, 200);
+
+    // מנהל נכנס בלי הקוד ומקבל אותו
+    const manager = await login("admin@example.com");
+    assert.ok(manager);
+    assert.equal((await enterAdmin(manager)).status, 202);
+    assert.equal((await call("GET", "/api/admin/verify", { token: admin })).body.accessCode, CODE);
+    assert.equal((await call("POST", "/api/forgot-password", { body: { email: "nobody@example.com" } })).status, 200);
+
+    // קוד חדש חוסם את הקודם, ואי אפשר לנחש בלי סוף
+    assert.equal((await save({ accessCode: "New-Code-1" })).status, 200);
+    for (const code of [CODE, "guess-1", "guess-2"]) assert.equal((await call("GET", "/api/access", { code })).status, 423);
+    assert.equal((await call("GET", "/api/access", { code: "New-Code-1" })).status, 429);
+    assert.equal((await save({ isLocked: false })).status, 200);
+    assert.equal((await call("GET", "/api/access")).status, 200);
   });
 
   await t.test("תוקף כרטיס", async () => {

@@ -579,7 +579,37 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
 
 // בדיקת הטוקן, ופרטי המנהל להצגה במסך
 router.get('/verify', authenticateAdmin, (req, res) => {
-  res.status(200).json({ message: 'Token is valid', admin: req.manager });
+  // הקוד נשמר בדפדפן של המנהל, כדי שחנות סגורה תיפתח לו
+  res.status(200).json({ message: 'Token is valid', admin: req.manager, accessCode: req.store.access_code || "" });
+});
+
+const storeSettings = ({ demo_notice, is_locked, access_code }) => ({
+  demoNotice: Boolean(demo_notice),
+  isLocked: Boolean(is_locked),
+  accessCode: access_code || "",
+});
+
+router.get('/settings', authenticateAdmin, (req, res) => res.json(storeSettings(req.store)));
+
+// שורת ההדגמה, סגירת החנות וקוד הכניסה. מעדכנים רק מה שנשלח
+router.put('/settings', authenticateAdmin, async (req, res) => {
+  const { demoNotice, isLocked, accessCode } = { ...storeSettings(req.store), ...req.body };
+  if (typeof demoNotice !== "boolean" || typeof isLocked !== "boolean" || typeof accessCode !== "string") {
+    return res.status(400).json({ message: "ערך ההגדרה אינו תקין" });
+  }
+  // הקוד נשלח בכותרת של הבקשה, ולכן מותרים בו רק תווים באנגלית
+  if (!/^[A-Za-z0-9-]{6,50}$/.test(accessCode) && (isLocked || accessCode !== "")) {
+    return res.status(400).json({ message: "קוד הכניסה: לפחות 6 תווים, אותיות באנגלית, ספרות או מקף" });
+  }
+  try {
+    await db.promise().query(
+      "UPDATE stores SET demo_notice = ?, is_locked = ?, access_code = ? WHERE store_id = ?",
+      [demoNotice, isLocked, accessCode || null, req.store.store_id]
+    );
+    res.json({ demoNotice, isLocked, accessCode });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בשמירת ההגדרות");
+  }
 });
 
 // כל מנהל בוחר לעצמו אם לבקש קישור במייל בדפדפן חדש

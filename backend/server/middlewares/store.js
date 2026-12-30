@@ -5,7 +5,7 @@ const db = require("../config/database");
 async function resolveStore(req, res, next) {
   try {
     const [[store]] = await db.promise().query(
-      "SELECT store_id, slug, store_name FROM stores WHERE slug = ? AND is_active = 1",
+      "SELECT store_id, slug, store_name, demo_notice, is_locked, access_code FROM stores WHERE slug = ? AND is_active = 1",
       [req.params.storeSlug]
     );
     if (!store) return res.status(404).json({ message: "החנות לא נמצאה", code: "STORE_NOT_FOUND" });
