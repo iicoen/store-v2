@@ -13,6 +13,7 @@
 .admin-bottom { display: none; }
 .admin-menu { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 24px; }
 .admin-notice.admin-notice { z-index: 1250; bottom: 24px; } /* מעל חלון הצד, מתחת לשאלות */
+body:has(.side-panel) .admin-notice.admin-notice { right: 24px; left: auto; } /* לא על חלון הצד */
 .MuiDrawer-root:has(.admin-menu) { z-index: 1260; }
 
 /* דף הפתיחה */
@@ -65,6 +66,7 @@
 .product-row .list-row { flex: 1 1 0; min-width: 0; border-bottom: 0; }
 .thumb { flex: none; width: 44px; height: 44px; overflow: hidden; border-radius: 8px; background: var(--panel); }
 .thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.avatar { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--panel); color: var(--muted); font-weight: 600; }
 .value-edit { min-width: 96px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius); background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .value-edit:hover { border-color: var(--ink); }
 .value-edit:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
@@ -112,6 +114,7 @@
   .list-row { flex-wrap: wrap; gap: 4px 12px; padding: 12px 0; }
   .list-row .list-main { flex-basis: calc(100% - 100px); }
   .list-row .tag { order: 1; }
+  .customer-row .list-main { flex-basis: calc(100% - 160px); }
   .admin { display: block; }
   .admin-side { display: none; }
   .admin-main { padding: 20px 16px 96px; }
@@ -119,7 +122,7 @@
   .admin-bottom .admin-link { flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 0; font-size: 14px; }
   .admin-bottom .admin-link.active { background: none; color: var(--accent-text); }
   .admin-notice.admin-notice { bottom: 80px; }
-  body:has(.side-panel) .admin-notice.admin-notice { top: 12px; bottom: auto; } /* לא על הכפתורים שבתחתית החלון */
+  body:has(.side-panel) .admin-notice.admin-notice { top: 12px; right: 8px; bottom: auto; left: 8px; } /* לא על הכפתורים שבתחתית החלון */
   .admin .design-save { bottom: 65px; }
   .today h1, .screen h1 { margin-bottom: 20px; font-size: 27px; }
 }

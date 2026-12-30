@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import PanelField from "./PanelField";
+import usePanelForm from "../hooks/usePanelForm";
 
 const EMPTY = { product_name: "", price: "", quantity_in_stock: "", recommended_quantity: "10", category_id: "", description: "", image_url: "" };
 const toDraft = (product) =>
@@ -19,85 +21,33 @@ export function findErrors(draft) {
 
 // product: המוצר לעריכה, או undefined למוצר חדש. onSave ו-onDelete מחזירות הודעת שגיאה, או כלום אם הצליחו
 const ProductForm = ({ product, categories, isDirtyRef, onSave, onDelete }) => {
-  const [initial] = useState(() => toDraft(product));
-  const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState({});
-  const [message, setMessage] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
+  const { draft, field, message, isSaving, isDirty, run, submit } = usePanelForm(() => toDraft(product), findErrors, isDirtyRef);
   const [brokenImage, setBrokenImage] = useState("");
-
-  const isDirty = Object.keys(EMPTY).some((key) => draft[key] !== initial[key]);
-  useEffect(() => {
-    isDirtyRef.current = isDirty;
-    if (!isDirty) return undefined;
-    const warn = (event) => event.preventDefault(); // רענון או סגירה של הדף
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [isDirty, isDirtyRef]);
-
-  const change = (key) => (event) => {
-    setDraft({ ...draft, [key]: event.target.value });
-    setErrors({ ...errors, [key]: undefined });
-  };
-
-  const run = async (action) => {
-    setIsSaving(true);
-    setMessage("");
-    const error = await action();
-    if (!error) return; // החלון נסגר
-    setMessage(error);
-    setIsSaving(false);
-  };
-
-  const submit = (event) => {
-    event.preventDefault();
-    const found = findErrors(draft);
-    setErrors(found);
-    const [firstError] = Object.keys(found);
-    if (firstError) return event.target.elements[firstError].focus();
-    return run(() => onSave({ ...draft, category_id: draft.category_id || null }));
-  };
-
-  const field = (key, label, { hint, ...props } = {}) => (
-    <label className="field">
-      {label}
-      <input
-        className="text-input"
-        name={key}
-        value={draft[key]}
-        onChange={change(key)}
-        aria-invalid={Boolean(errors[key])}
-        aria-describedby={errors[key] ? `${key}-error` : undefined}
-        {...props}
-      />
-      {errors[key] ? <span className="error" id={`${key}-error`}>{errors[key]}</span> : hint && <small>{hint}</small>}
-    </label>
-  );
   const imageUrl = draft.image_url.trim();
 
   return (
-    <form className="panel-form" onSubmit={submit} noValidate>
-      {field("product_name", "שם המוצר", { maxLength: 100 })}
+    <form className="panel-form" onSubmit={submit((values) => onSave({ ...values, category_id: values.category_id || null }))} noValidate>
+      <PanelField label="שם המוצר" {...field("product_name")} maxLength={100} />
       <div className="field-pair">
-        {field("price", "מחיר בש״ח", { type: "number", min: 0, step: "0.01", inputMode: "decimal" })}
-        {field("quantity_in_stock", "כמות במלאי", { type: "number", min: 0, step: 1, placeholder: "0" })}
+        <PanelField label="מחיר בש״ח" {...field("price")} type="number" min={0} step="0.01" inputMode="decimal" />
+        <PanelField label="כמות במלאי" {...field("quantity_in_stock")} type="number" min={0} step={1} placeholder="0" />
       </div>
       <label className="field">
         קטגוריה
-        <select className="text-input" name="category_id" value={draft.category_id} onChange={change("category_id")}>
+        <select className="text-input" name="category_id" value={draft.category_id} onChange={field("category_id").onChange}>
           <option value="">בלי קטגוריה</option>
           {categories.map((category) => <option key={category.category_id} value={category.category_id}>{category.category_name}</option>)}
         </select>
       </label>
       <label className="field">
         תיאור
-        <textarea className="text-input" name="description" rows="3" value={draft.description} onChange={change("description")} />
+        <textarea className="text-input" rows="3" name="description" value={draft.description} onChange={field("description").onChange} />
       </label>
-      {field("image_url", "קישור לתמונה", { type: "url", dir: "ltr", maxLength: 255, placeholder: "https://" })}
+      <PanelField label="קישור לתמונה" {...field("image_url")} type="url" dir="ltr" maxLength={255} placeholder="https://" />
       {/^https?:\/\//i.test(imageUrl) && (brokenImage === imageUrl
         ? <p className="panel-line">התמונה לא נטענת מהקישור הזה.</p>
         : <img className="panel-image" src={imageUrl} alt="תצוגה של התמונה" onError={() => setBrokenImage(imageUrl)} />)}
-      {field("recommended_quantity", "כמות מומלצת", { type: "number", min: 0, step: 1, hint: "כשיש פחות מזה, המוצר מסומן כמלאי נמוך." })}
+      <PanelField label="כמות מומלצת" {...field("recommended_quantity")} type="number" min={0} step={1} hint="כשיש פחות מזה, המוצר מסומן כמלאי נמוך." />
 
       {message && <p className="error" role="alert">{message}</p>}
       <div className="panel-actions">

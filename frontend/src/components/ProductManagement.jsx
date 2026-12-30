@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl, { storeSlug } from "../config.js";
-import ConfirmDialog from "./ConfirmDialog";
+import ConfirmDialog, { leaveQuestion } from "./ConfirmDialog";
 import InventoryImport from "./InventoryImport";
 import ProductForm from "./ProductForm";
 import ProductRows, { filterAndSort, isLowStock } from "./ProductRows";
@@ -76,13 +76,7 @@ const ProductManagement = () => {
 
   const askBeforeClose = () => {
     if (!isDirty.current) return closePanel();
-    return setQuestion({
-      title: "לצאת בלי לשמור?",
-      text: "השינויים שהקלדת יימחקו.",
-      confirmLabel: "יציאה בלי שמירה",
-      cancelLabel: "המשך עריכה",
-      onConfirm: closePanel,
-    });
+    return setQuestion(leaveQuestion(closePanel));
   };
 
   const saveProduct = async (draft) => {

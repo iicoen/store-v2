@@ -1,291 +1,203 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl from "../config.js";
-import {
-  Card,
-  CardContent,
-  CardActions,
-  Button,
-  TextField,
-  Typography,
-  Modal,
-  Box,
-  Grid,
-} from "@mui/material";
+import ConfirmDialog, { leaveQuestion } from "./ConfirmDialog";
+import CustomerForm from "./CustomerForm";
+import SidePanel from "./SidePanel";
+import useNotice from "../hooks/useNotice";
 import storeStorage from "../storeStorage";
 
+const NO_FILTERS = { search: "", onlyManagers: false };
+const PAGE = 25;
+
+const authHeaders = () => ({
+  headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+});
+const errorText = (error, fallback) => error.response?.data?.message || fallback;
+const fullName = (customer) => `${customer.first_name} ${customer.last_name}`;
+
+// חיפוש לפי שם, מייל, טלפון או תעודת זהות. הטלפון מושווה בלי מקפים ורווחים
+export function filterCustomers(customers, { search, onlyManagers }) {
+  const text = search.trim().replace(/\s+/g, " ").toLowerCase();
+  const digits = /^[\d\s-]+$/.test(text) ? text.replace(/\D/g, "") : "";
+  const matches = (customer) =>
+    fullName(customer).toLowerCase().includes(text)
+    || (customer.email || "").toLowerCase().includes(text)
+    || (digits !== "" && [customer.phone, customer.identity_number].some((value) => (value || "").replace(/\D/g, "").includes(digits)));
+  return customers
+    .filter((customer) => (!text || matches(customer)) && (!onlyManagers || customer.is_manager))
+    .sort((a, b) => fullName(a).localeCompare(fullName(b), "he"));
+}
+
+// הלקוח הפתוח נמצא בכתובת: ?customer=12, או ?customer=new להוספה
 const CustomerManagement = ({ isMainAdmin }) => {
-  const [customers, setCustomers] = useState([]);
-  const [newCustomer, setNewCustomer] = useState({
-    first_name: "",
-    last_name: "",
-    identity_number: "",
-    address: "",
-    phone: "",
-    email: "",
-    shipping_address: "",
-  });
-  const [editCustomer, setEditCustomer] = useState(null);
-  const [openModal, setOpenModal] = useState(false);
-  const [openAddModal, setOpenAddModal] = useState(false);
+  const [customers, setCustomers] = useState(null); // null = עוד לא נטען
+  const [error, setError] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [shown, setShown] = useState(PAGE);
+  const [question, setQuestion] = useState(null); // השאלה שמוצגת לפני מחיקה, מינוי או יציאה בלי שמירה
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [notice, notify] = useNotice();
+  const isDirty = useRef(false);
 
-  // מיפוי של תוויות לשדות בעברית
-  const fieldLabels = {
-    first_name: "שם פרטי",
-    last_name: "שם משפחה",
-    identity_number: "תעודת זהות",
-    address: "כתובת",
-    phone: "טלפון",
-    email: "אימייל",
-    shipping_address: "כתובת למשלוח",
-  };
-
-
-  const fetchCustomerData = async () => {
-    const token = storeStorage.getItem("adminToken");
-  
+  const fetchCustomers = useCallback(async () => {
     try {
-      const response = await axios.get(`${apiUrl}/api/admin/customers`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      // console.log("Protected data:", response.data);
+      const response = await axios.get(`${apiUrl}/api/admin/customers`, authHeaders());
       setCustomers(response.data);
-
-    } catch (error) {
-      console.error("Access denied:", error.response?.data);
+      setError("");
+    } catch (err) {
+      setError(errorText(err, "שגיאה בטעינת הלקוחות"));
     }
-  };
-  
-  
-
-  useEffect(() => {
-    // fetchCustomers - אולי לשנות שם
-
-    fetchCustomerData();
-
   }, []);
 
+  useEffect(() => {
+    fetchCustomers();
+  }, [fetchCustomers]);
 
-
-  const handleEditCustomer = (customer) => {
-    setEditCustomer(customer);
-    setOpenModal(true);
+  const changeFilters = (changes) => {
+    setFilters((current) => ({ ...current, ...changes }));
+    setShown(PAGE);
   };
 
-  const saveCustomer = async () => {
-    const token = storeStorage.getItem("adminToken");
+  const openId = searchParams.get("customer");
+  const isNew = openId === "new";
+  const open = customers?.find((customer) => String(customer.customer_id) === openId);
+  const closePanel = () => {
+    isDirty.current = false;
+    setSearchParams({}, { replace: true });
+  };
+  const askBeforeClose = () => (isDirty.current ? setQuestion(leaveQuestion(closePanel)) : closePanel());
+
+  const finish = (text) => {
+    closePanel();
+    notify(text);
+    fetchCustomers();
+  };
+
+  const saveCustomer = async (draft) => {
     try {
-      await axios.put(
-        `${apiUrl}/api/admin/customers/${editCustomer.customer_id}`,
-        editCustomer , {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      fetchCustomerData();
-      setOpenModal(false);
-    } catch (error) {
-      console.error("Error updating customer", error);
-      alert(error.response?.data?.message || "שגיאה בעדכון הלקוח");
+      if (open) await axios.put(`${apiUrl}/api/admin/customers/${open.customer_id}`, draft, authHeaders());
+      else await axios.post(`${apiUrl}/api/admin/customers`, draft, authHeaders());
+    } catch (err) {
+      return errorText(err, "הלקוח לא נשמר. נסה שוב.");
     }
+    return finish(open ? "פרטי הלקוח נשמרו" : "הלקוח נוסף");
   };
 
-  const deleteCustomer = async (customerId) => {
-    if (!window.confirm("למחוק את הלקוח? אי אפשר לשחזר אותו.")) return;
-    const token = storeStorage.getItem("adminToken");
-    try {
-      await axios.delete(`${apiUrl}/api/admin/customers/${customerId}`, 
-        {headers: { Authorization: `Bearer ${token}`}});
-      fetchCustomerData();
-      setOpenModal(false);
-    } catch (error) {
-      console.error("Error deleting customer", error);
-      alert(error.response?.data?.message || "שגיאה במחיקת הלקוח");
-    }
-  };
+  const askDelete = (customer) => (run) => setQuestion({
+    title: `למחוק את ${fullName(customer)}?`,
+    text: "אי אפשר לשחזר לקוח שנמחק.",
+    confirmLabel: "מחיקת הלקוח",
+    onConfirm: () => run(async () => {
+      try {
+        await axios.delete(`${apiUrl}/api/admin/customers/${customer.customer_id}`, authHeaders());
+      } catch (err) {
+        return errorText(err, "הלקוח לא נמחק. נסה שוב.");
+      }
+      return finish("הלקוח נמחק");
+    }),
+  });
 
-  const addCustomer = async () => {
-    const token = storeStorage.getItem("adminToken");
-    try {
-      await axios.post(`${apiUrl}/api/admin/customers`, newCustomer,
-        {headers: {Authorization: `Bearer ${token}`}}
-      );
-      fetchCustomerData();
-      setNewCustomer({
-        first_name: "",
-        last_name: "",
-        identity_number: "",
-        address: "",
-        phone: "",
-        email: "",
-        shipping_address: "",
-      });
-      setOpenAddModal(false);
-    } catch (error) {
-      console.error("Error adding customer", error);
-      alert(error.response?.data?.message || "שגיאה בהוספת הלקוח");
-    }
-  };
+  // מוצג רק למנהל הראשי. החלון נשאר פתוח, ומה שהוקלד בו לא נמחק
+  const askChangeManager = (customer) => () => setQuestion({
+    title: customer.is_manager ? `לבטל את הרשאת המנהל של ${fullName(customer)}?` : `למנות את ${fullName(customer)} למנהל החנות?`,
+    text: customer.is_manager ? "הכניסה לממשק הניהול תיחסם." : "מנהל רואה ומשנה את ההזמנות, המוצרים והלקוחות של החנות.",
+    confirmLabel: customer.is_manager ? "ביטול ההרשאה" : "מינוי למנהל",
+    isDanger: Boolean(customer.is_manager),
+    onConfirm: async () => {
+      try {
+        const { data } = await axios.put(`${apiUrl}/api/admin/customers/${customer.customer_id}/manager`, { is_manager: !customer.is_manager }, authHeaders());
+        notify(data.message);
+      } catch (err) {
+        notify(errorText(err, "ההרשאה לא עודכנה. נסה שוב."));
+      }
+      fetchCustomers();
+    },
+  });
 
-  // מינוי מנהל לחנות או ביטול המינוי. מוצג רק למנהל הראשי
-  const changeManager = async (customer) => {
-    const name = `${customer.first_name} ${customer.last_name}`;
-    const question = customer.is_manager ? `לבטל את הרשאת המנהל של ${name}?` : `למנות את ${name} למנהל החנות?`;
-    if (!window.confirm(question)) return;
-    try {
-      await axios.put(
-        `${apiUrl}/api/admin/customers/${customer.customer_id}/manager`,
-        { is_manager: !customer.is_manager },
-        { headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` } }
-      );
-      fetchCustomerData();
-    } catch (error) {
-      alert(error.response?.data?.message || "שגיאה בעדכון ההרשאה");
-    }
-  };
+  if (!customers) {
+    return (
+      <div className="screen">
+        <h1>לקוחות</h1>
+        {error
+          ? <><p className="error" role="alert">{error}</p><button type="button" className="btn" onClick={fetchCustomers}>ניסיון נוסף</button></>
+          : <div role="status" aria-label="הלקוחות נטענים">{[1, 2, 3, 4, 5].map((key) => <div className="task" key={key}><div className="skeleton-line" /></div>)}</div>}
+      </div>
+    );
+  }
 
+  const visible = filterCustomers(customers, filters);
+  const beforeManagers = filterCustomers(customers, { ...filters, onlyManagers: false }); // המספרים שליד הכפתורים
+  const hasFilters = Object.values(filters).some(Boolean);
 
   return (
-    <div style={{ padding: "10px", fontSize: "0.9rem" }}>
-      <Typography variant="h5" gutterBottom>
-        ניהול לקוחות
-      </Typography>
+    <div className="screen">
+      <div className="screen-head">
+        <h1>לקוחות</h1>
+        <button type="button" className="btn btn-main" onClick={() => setSearchParams({ customer: "new" })}>הוספת לקוח</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
 
-      <Button
-        variant="contained"
-        color="primary"
-        onClick={() => setOpenAddModal(true)}
-        style={{ marginBottom: "20px" }}
-      >
-        הוספת לקוח חדש
-      </Button>
+      {customers.length === 0 ? <p>עדיין אין לקוחות. מי שנרשם לחנות יופיע כאן.</p> : (
+        <>
+          <div className="filters">
+            <input
+              type="search"
+              className="text-input"
+              aria-label="שם, טלפון, מייל או תעודת זהות"
+              placeholder="שם, טלפון, מייל או תעודת זהות"
+              value={filters.search}
+              onChange={(event) => changeFilters({ search: event.target.value })}
+            />
+          </div>
+          <div className="chips">
+            <button type="button" className="chip" aria-pressed={!filters.onlyManagers} onClick={() => changeFilters({ onlyManagers: false })}>הכול {beforeManagers.length}</button>
+            <button type="button" className="chip" aria-pressed={filters.onlyManagers} onClick={() => changeFilters({ onlyManagers: true })}>
+              מנהלים {beforeManagers.filter((customer) => customer.is_manager).length}
+            </button>
+            {hasFilters && <button type="button" className="link" onClick={() => changeFilters(NO_FILTERS)}>ניקוי הסינון</button>}
+          </div>
 
-      <Grid container spacing={2} style={{ marginTop: "20px" }}>
-        {customers.map((customer) => (
-          <Grid item xs={12} sm={6} md={4} key={customer.customer_id}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6">
-                  {customer.first_name} {customer.last_name}
-                </Typography>
-                <Typography>טלפון: {customer.phone}</Typography>
-                <Typography>אימייל: {customer.email}</Typography>
-                {Boolean(customer.is_manager) && <Typography>מנהל החנות</Typography>}
-              </CardContent>
-              <CardActions>
-                <Button
-                  variant="outlined"
-                  onClick={() => handleEditCustomer(customer)}
-                >
-                  ערוך
-                </Button>
-                {isMainAdmin && (
-                  <Button onClick={() => changeManager(customer)}>
-                    {customer.is_manager ? "ביטול מנהל" : "מינוי למנהל"}
-                  </Button>
-                )}
-              </CardActions>
-            </Card>
-          </Grid>
-        ))}
-      </Grid>
+          {visible.length === 0 ? <p>אין לקוחות שמתאימים לחיפוש.</p> : (
+            <ul className="list">
+              {visible.slice(0, shown).map((customer) => (
+                <li key={customer.customer_id}>
+                  <button type="button" className="list-row customer-row" aria-haspopup="dialog" onClick={() => setSearchParams({ customer: customer.customer_id })}>
+                    <span className="avatar" aria-hidden="true">{customer.first_name.charAt(0)}{customer.last_name.charAt(0)}</span>
+                    <span className="list-main">
+                      <strong>{fullName(customer)}</strong>
+                      <small><bdi>{customer.phone || customer.email || "בלי טלפון ומייל"}</bdi></small>
+                    </span>
+                    {Boolean(customer.is_manager) && <span className="tag tag-success">מנהל</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {visible.length > shown && <button type="button" className="btn" onClick={() => setShown(shown + PAGE)}>הצגת עוד ({visible.length - shown})</button>}
+        </>
+      )}
 
-      {/* חלון הוספת לקוח */}
-      <Modal open={openAddModal} onClose={() => setOpenAddModal(false)}>
-        <Box
-          style={{
-            background: "white",
-            padding: "20px",
-            margin: "auto",
-            marginTop: "5vh",
-            width: "40%",
-            minWidth: "min(90%, 400px)",
-            maxHeight: "90vh",
-            overflowY: "auto",
-            borderRadius: "8px",
-          }}
-        >
-          <Typography variant="h5">הוספת לקוח חדש</Typography>
-          <Grid container spacing={2}>
-            {Object.keys(newCustomer).map((field) => (
-              <Grid item xs={12} key={field}>
-                <TextField
-                  label={fieldLabels[field] || field.replace("_", " ")}
-                  fullWidth
-                  value={newCustomer[field]}
-                  onChange={(e) =>
-                    setNewCustomer({ ...newCustomer, [field]: e.target.value })
-                  }
-                />
-              </Grid>
-            ))}
-          </Grid>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={addCustomer}
-            style={{ marginTop: "20px" }}
-          >
-            שמור
-          </Button>
-        </Box>
-      </Modal>
-
-      {/* חלון עריכת לקוח */}
-<Modal open={openModal} onClose={() => setOpenModal(false)}>
-  <Box
-    style={{
-      background: "white",
-      padding: "20px",
-      margin: "auto",
-      marginTop: "5vh",
-      width: "40%",
-      minWidth: "min(90%, 400px)",
-      maxHeight: "90vh",
-      overflowY: "auto",
-      borderRadius: "8px",
-    }}
-  >
-    <Typography variant="h5">עריכת לקוח</Typography>
-    {editCustomer && (
-      <>
-        <Grid container spacing={2}>
-          {Object.keys(fieldLabels)
-            .map((field) => (
-              <Grid item xs={12} key={field}>
-                <TextField
-                  label={fieldLabels[field] || field.replace("_", " ")}
-                  fullWidth
-                  value={editCustomer[field] || ""}
-                  onChange={(e) =>
-                    setEditCustomer({
-                      ...editCustomer,
-                      [field]: e.target.value,
-                    })
-                  }
-                />
-              </Grid>
-            ))}
-        </Grid>
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={saveCustomer}
-          style={{ marginTop: "20px" }}
-        >
-          שמור
-        </Button>
-        <Button
-          variant="contained"
-          color="secondary"
-          onClick={() => deleteCustomer(editCustomer.customer_id)}
-          style={{ marginTop: "10px", marginLeft: "10px" }}
-        >
-          מחק
-        </Button>
-      </>
-    )}
-  </Box>
-</Modal>
+      <SidePanel title={isNew ? "לקוח חדש" : open && fullName(open)} open={isNew || Boolean(open)} onClose={askBeforeClose}>
+        {(isNew || open) && (
+          <CustomerForm
+            key={openId}
+            customer={open}
+            isDirtyRef={isDirty}
+            onSave={saveCustomer}
+            onDelete={open && askDelete(open)}
+            onChangeManager={isMainAdmin && open ? askChangeManager(open) : undefined}
+          />
+        )}
+      </SidePanel>
+      <ConfirmDialog
+        {...(question || { title: "", text: "", confirmLabel: "" })}
+        open={question !== null}
+        onClose={() => setQuestion(null)}
+        onConfirm={() => { question.onConfirm(); setQuestion(null); }}
+      />
+      {notice}
     </div>
   );
 };
