@@ -31,7 +31,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     await db.promise().query(`DELETE FROM ${table}`);
   }
   await db.promise().query("DELETE FROM stores WHERE slug <> 'main'");
-  await db.promise().query("UPDATE stores SET demo_notice = 1, is_locked = 0, access_code = NULL");
+  await db.promise().query("UPDATE stores SET demo_notice = 1, is_locked = 0, access_code = NULL, theme = DEFAULT, accent_color = NULL, logo = NULL, logo_type = NULL, logo_version = NULL");
   const server = app.listen(0);
   const root = `http://localhost:${server.address().port}`;
   t.after(() => {
@@ -558,7 +558,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     const CODE = "Friends-2026";
 
     // ברירת המחדל: החנות פתוחה עם שורת הדגמה, ורק מנהל משנה
-    assert.deepEqual(await info(), { slug: "main", store_name: "החנות שלנו", demo_notice: true, is_locked: false });
+    assert.deepEqual(await info(), { slug: "main", store_name: "החנות שלנו", demo_notice: true, is_locked: false, theme: "clean", accent_color: null, logo_version: null });
     assert.equal((await save({ isLocked: false }, a)).status, 403);
     assert.equal((await call("GET", "/api/admin/settings", { token: a })).status, 403);
     assert.equal((await save({ demoNotice: "no" })).status, 400);
@@ -581,6 +581,8 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
       assert.equal((await call("POST", path, { token: a, body: {} })).status, 423);
     }
 
+    assert.equal((await call("GET", "/api/logo")).status, 404); // הלוגו מוצג גם במסך הקוד
+
     // עם הקוד הכול רגיל. חנות אחרת לא מושפעת
     assert.equal((await call("GET", "/api/access", { code: CODE })).status, 200);
     assert.equal((await call("GET", "/api/cart", { token: a, code: CODE })).status, 200);
@@ -599,6 +601,43 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal((await call("GET", "/api/access", { code: "New-Code-1" })).status, 429);
     assert.equal((await save({ isLocked: false })).status, 200);
     assert.equal((await call("GET", "/api/access")).status, 200);
+  });
+
+  await t.test("עיצוב החנות: עיצוב, צבע ולוגו", async () => {
+    const save = (body, token = admin) => call("PUT", "/api/admin/design", { token, body });
+    const design = async (store) => {
+      const { theme, accent_color, logo_version } = (await call("GET", "/", { store })).body;
+      return { theme, accent_color, logo_version };
+    };
+    const plain = { theme: "clean", accent_color: null, logo_version: null };
+    const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(199 * 1024, 7)]);
+    const logo = (store = "main") => fetch(`${root}/stores/${store}/api/logo`);
+
+    assert.equal((await save({ theme: "homely", accentColor: null }, a)).status, 403);
+    for (const bad of [
+      { theme: "none", accentColor: null }, { theme: "clean" }, { theme: "clean", accentColor: "red" },
+      { theme: "clean", accentColor: "#12345g" }, { theme: "clean", accentColor: null, logo: "" }, { theme: "clean", accentColor: null, logo: 5 },
+      { theme: "clean", accentColor: null, logo: Buffer.from("<svg onload='x'/>").toString("base64") },
+      { theme: "clean", accentColor: null, logo: Buffer.concat([png, Buffer.alloc(2048)]).toString("base64") },
+    ]) assert.equal((await save(bad)).status, 400);
+    assert.deepEqual(await design(), plain);
+    assert.equal((await logo()).status, 404);
+
+    const saved = await save({ theme: "homely", accentColor: "#AA3300", logo: png.toString("base64") });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await design(), saved.body);
+    assert.equal(saved.body.accent_color, "#aa3300");
+    const picture = await logo();
+    assert.equal(picture.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await picture.arrayBuffer()), png);
+    assert.deepEqual(await design("other"), plain);
+    assert.equal((await logo("other")).status, 404);
+
+    // בלי השדה logo הלוגו נשאר, ו-null מוחק אותו
+    assert.equal((await save({ theme: "colorful", accentColor: null })).body.logo_version, saved.body.logo_version);
+    assert.equal((await logo()).status, 200);
+    assert.deepEqual((await save({ theme: "clean", accentColor: null, logo: null })).body, plain);
+    assert.equal((await logo()).status, 404);
   });
 
   await t.test("תוקף כרטיס", async () => {

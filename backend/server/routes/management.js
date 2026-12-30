@@ -6,6 +6,7 @@ const { sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { authenticateToken } = require('../middlewares/auth');
 const { findManager } = require('../utils/managers');
 const { MAX_IMPORT_ROWS, MAX_PRICE, MODES, buildImportPlan, saveImportPlan, parseNumber, isCount } = require('../utils/productImport');
+const { readDesign } = require('../utils/storeDesign');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
@@ -609,6 +610,19 @@ router.put('/settings', authenticateAdmin, async (req, res) => {
     res.json({ demoNotice, isLocked, accessCode });
   } catch (error) {
     sendDbError(res, error, "שגיאה בשמירת ההגדרות");
+  }
+});
+
+// עיצוב, צבע ולוגו נשמרים יחד, כמו שהמנהל ראה בתצוגה המקדימה
+router.put('/design', authenticateAdmin, async (req, res) => {
+  const { values, error } = readDesign(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    await db.promise().query("UPDATE stores SET ? WHERE store_id = ?", [values, req.store.store_id]);
+    const { theme, accent_color, logo_version = req.store.logo_version } = values;
+    res.json({ theme, accent_color, logo_version });
+  } catch (dbError) {
+    sendDbError(res, dbError, "שגיאה בשמירת העיצוב");
   }
 });
 

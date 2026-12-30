@@ -19,6 +19,8 @@ app.use(cors({
 }));
 // עדכון מלאי מקובץ שולח הרבה שורות, ולכן רק שם מותרת בקשה גדולה
 app.use("/stores/:storeSlug/api/admin/products/import", express.json({ limit: "1mb" }));
+// לוגו נשלח כטקסט, שגדול בשליש מהקובץ
+app.use("/stores/:storeSlug/api/admin/design", express.json({ limit: "300kb" }));
 app.use(express.json());
 
 // בענן יש שרתי ביניים לפני השרת. TRUST_PROXY הוא המספר שלהם, וכך מזהים את כתובת הלקוח.
@@ -36,8 +38,20 @@ app.use("/stores/:storeSlug", resolveStore, storeRouter);
 storeRouter.use(requireStoreCode);
 
 storeRouter.get("/", (req, res) => {
-  const { slug, store_name, demo_notice, is_locked } = req.store;
-  res.json({ slug, store_name, demo_notice: Boolean(demo_notice), is_locked: Boolean(is_locked) });
+  const { slug, store_name, demo_notice, is_locked, theme, accent_color, logo_version } = req.store;
+  res.json({ slug, store_name, demo_notice: Boolean(demo_notice), is_locked: Boolean(is_locked), theme, accent_color, logo_version });
+});
+
+// הכתובת באתר כוללת את logo_version, ולכן הדפדפן יכול לשמור את התמונה
+storeRouter.get("/api/logo", async (req, res, next) => {
+  try {
+    const [[store]] = await db.promise().query("SELECT logo, logo_type FROM stores WHERE store_id = ?", [req.store.store_id]);
+    if (!store.logo) return res.status(404).json({ message: "אין לוגו לחנות" });
+    return res.set({ "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" })
+      .type(store.logo_type).send(store.logo);
+  } catch (error) {
+    return next(error);
+  }
 });
 
 // האתר בודק כאן אם הקוד שבדפדפן נכון. מי שהגיע לכאן כבר עבר את הבדיקה

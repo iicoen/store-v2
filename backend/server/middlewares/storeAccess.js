@@ -13,10 +13,10 @@ const guessLimiter = rateLimit({
   message: { message: "יותר מדי ניסיונות. נסה שוב בעוד 15 דקות." },
 });
 
-// פתוח גם כשהחנות סגורה, כדי שמנהל לא יינעל בחוץ: שם החנות, כניסה, איפוס סיסמה וממשק הניהול.
+// פתוח גם כשהחנות סגורה, כדי שמנהל לא יינעל בחוץ: שם החנות והלוגו, כניסה, איפוס סיסמה וממשק הניהול.
 // כניסה בלי קוד לא פותחת את החנות, כי כל שאר המסלולים עדיין דורשים אותו
 const isAlwaysOpen = (path) =>
-  path === "/" || path === "/login" || path === "/api/forgot-password" ||
+  path === "/" || path === "/api/logo" || path === "/login" || path === "/api/forgot-password" ||
   path.startsWith("/api/reset-password/") || path.startsWith("/api/admin/");
 
 // כשהמנהל סגר את החנות, כל בקשה אחרת חייבת לכלול את קוד הכניסה שלה
