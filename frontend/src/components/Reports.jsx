@@ -10,6 +10,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
+import storeStorage from "../storeStorage";
 
 const formatMoney = (value) => `₪${Number(value).toFixed(2)}`;
 
@@ -57,7 +58,7 @@ const Reports = () => {
     const fetchReport = async () => {
       try {
         const response = await axios.get(`${apiUrl}/api/admin/reports`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem("adminToken")}` },
+          headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
         });
         setReport(response.data);
       } catch (err) {

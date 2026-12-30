@@ -7,6 +7,7 @@ const express = require("express");
 const cors = require("cors");
 const db = require("./config/database");
 const { createAuthLimiter } = require("./middlewares/rateLimit");
+const { resolveStore } = require("./middlewares/store");
 
 const app = express();
 const port = process.env.PORT || 3001;
@@ -20,21 +21,27 @@ app.use(express.json());
 // בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
-// הגבלת ניסיונות כניסה, הרשמה ואיפוס סיסמה
-app.use(["/login", "/api/admin/login", "/api/admin/verify-link"], createAuthLimiter());
-app.use("/register", createAuthLimiter());
-app.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
+// כל המסלולים של חנות נמצאים תחת /stores/<שם החנות>
+const storeRouter = express.Router();
+app.use("/stores/:storeSlug", resolveStore, storeRouter);
 
-app.use("/api", require("./routes/checkout"));
-app.use("/api/admin", require("./routes/management"));
-app.use("/api/forgot-password", require("./routes/forgot_password"));
-app.use("/api/reset-password", require("./routes/resetPassword"));
+storeRouter.get("/", (req, res) => res.json({ slug: req.store.slug, store_name: req.store.store_name }));
+
+// הגבלת ניסיונות כניסה, הרשמה ואיפוס סיסמה
+storeRouter.use(["/login", "/api/admin/login", "/api/admin/verify-link"], createAuthLimiter());
+storeRouter.use("/register", createAuthLimiter());
+storeRouter.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
+
+storeRouter.use("/api", require("./routes/checkout"));
+storeRouter.use("/api/admin", require("./routes/management"));
+storeRouter.use("/api/forgot-password", require("./routes/forgot_password"));
+storeRouter.use("/api/reset-password", require("./routes/resetPassword"));
 
 // בקבצים האלה הנתיב המלא כתוב בכל מסלול
-app.use(require("./routes/auth"));
-app.use(require("./routes/catalog"));
-app.use(require("./routes/cart"));
-app.use(require("./routes/invoices"));
+storeRouter.use(require("./routes/auth"));
+storeRouter.use(require("./routes/catalog"));
+storeRouter.use(require("./routes/cart"));
+storeRouter.use(require("./routes/invoices"));
 
 // בקשה משובשת (למשל JSON לא תקין) מחזירה שגיאה מסודרת בלי פרטים פנימיים
 app.use((error, req, res, next) => {

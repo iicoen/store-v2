@@ -12,6 +12,7 @@ import {
   Box,
   Grid,
 } from "@mui/material";
+import storeStorage from "../storeStorage";
 
 const CustomerManagement = () => {
   const [customers, setCustomers] = useState([]);
@@ -41,7 +42,7 @@ const CustomerManagement = () => {
 
 
   const fetchCustomerData = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
   
     try {
       const response = await axios.get(`${apiUrl}/api/admin/customers`, {
@@ -72,7 +73,7 @@ const CustomerManagement = () => {
   };
 
   const saveCustomer = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.put(
         `${apiUrl}/api/admin/customers/${editCustomer.customer_id}`,
@@ -90,7 +91,7 @@ const CustomerManagement = () => {
 
   const deleteCustomer = async (customerId) => {
     if (!window.confirm("למחוק את הלקוח? אי אפשר לשחזר אותו.")) return;
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/customers/${customerId}`, 
         {headers: { Authorization: `Bearer ${token}`}});
@@ -103,7 +104,7 @@ const CustomerManagement = () => {
   };
 
   const addCustomer = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.post(`${apiUrl}/api/admin/customers`, newCustomer,
         {headers: {Authorization: `Bearer ${token}`}}

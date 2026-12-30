@@ -4,6 +4,7 @@ import apiUrl from "../config.js";
 
 import { useNavigate } from "react-router-dom";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
+import storeStorage from "../storeStorage";
 
 export default function OrderPage() {
   const [paymentMethod, setPaymentMethod] = useState("paypal");
@@ -14,7 +15,7 @@ export default function OrderPage() {
   const [cardOwnerId, setCardOwnerId] = useState("");
 
   const navigate = useNavigate();
-  const token = localStorage.getItem("token");
+  const token = storeStorage.getItem("token");
   // קריאה ל-Hook
   useTokenExpirationWatcher();
 

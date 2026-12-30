@@ -24,8 +24,8 @@ router.post("/updateCart", authenticateToken, async (req, res) => {
       `SELECT p.quantity_in_stock, COALESCE(ci.quantity, 0) AS in_cart
        FROM products p
        LEFT JOIN cartitems ci ON ci.product_id = p.product_id AND ci.customer_id = ?
-       WHERE p.product_id = ?`,
-      [userId, product_id]
+       WHERE p.product_id = ? AND p.store_id = ?`,
+      [userId, product_id, req.store.store_id]
     );
     if (!product) {
       return res.status(404).json({ valid: false, error: "Product not found", code: "OUT_OF_STOCK" });
@@ -35,9 +35,9 @@ router.post("/updateCart", authenticateToken, async (req, res) => {
     }
 
     await db.promise().query(
-      `INSERT INTO cartitems (customer_id, product_id, quantity) VALUES (?, ?, ?)
+      `INSERT INTO cartitems (store_id, customer_id, product_id, quantity) VALUES (?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity), updated_at = CURRENT_TIMESTAMP`,
-      [userId, product_id, quantity]
+      [req.store.store_id, userId, product_id, quantity]
     );
     return res.status(200).json({ valid: true });
   } catch (error) {
@@ -73,7 +73,7 @@ router.put(`/api/updateCartItem`, authenticateToken, async (req, res) => {
   }
 
   try {
-    const [[product]] = await db.promise().query("SELECT quantity_in_stock FROM products WHERE product_id = ?", [product_id]);
+    const [[product]] = await db.promise().query("SELECT quantity_in_stock FROM products WHERE product_id = ? AND store_id = ?", [product_id, req.store.store_id]);
     if (!product) {
       return res.status(404).json({ valid: false, error: "Product not found", code: "OUT_OF_STOCK" });
     }

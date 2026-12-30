@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const mailer = require("./mailer");
+const { storeUrl } = require("./storeUrl");
 
 // קישורי כניסה למנהל. הם נשמרים בזיכרון השרת, ולכן הפעלה מחדש מבטלת קישורים פתוחים
 const LINK_LIFETIME = 15 * 60 * 1000; // 15 דקות
@@ -13,13 +14,13 @@ function removeExpired() {
   }
 }
 
-async function sendAdminLink(admin) {
+async function sendAdminLink(admin, store) {
   removeExpired();
-  if ([...links.values()].some((link) => Date.now() - link.sentAt < RESEND_DELAY)) return;
+  if ([...links.values()].some((link) => link.admin.store_id === store.store_id && Date.now() - link.sentAt < RESEND_DELAY)) return;
 
   const code = crypto.randomBytes(32).toString("hex");
   links.set(code, { admin, sentAt: Date.now() });
-  const url = `${process.env.FRONTEND_URL || "http://localhost:3000"}/admin-verify/${code}`;
+  const url = storeUrl(store, `admin-verify/${code}`);
 
   try {
     await mailer.sendMail({

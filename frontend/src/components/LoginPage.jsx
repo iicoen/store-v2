@@ -4,9 +4,10 @@ import axios from "axios";
 
 import { TextField, Button, Box, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
+import storeStorage from "../storeStorage";
+import apiUrl from "../config.js";
 import "../css/LoginPage.css";
 
-const apiUrl=process.env.REACT_APP_API_URL;
 const LoginPage = () => {
   const [isLogin, setIsLogin] = useState(true);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
@@ -26,7 +27,7 @@ const LoginPage = () => {
       const response = await axios.post(`${apiUrl}/api/admin/login`, {
         email: adminEmail,
         password: adminPassword,
-        deviceToken: localStorage.getItem("adminDevice"),
+        deviceToken: storeStorage.getItem("adminDevice"),
       });
       // דפדפן חדש: השרת שלח קישור למייל, והכניסה תושלם ממנו
       if (!response.data.token) {
@@ -34,7 +35,7 @@ const LoginPage = () => {
         return;
       }
       const token = response.data.token;
-      localStorage.setItem("adminToken", token);
+      storeStorage.setItem("adminToken", token);
       navigate("/adminPanel");
     } catch (error) {
       console.error("Admin login failed:", error.response?.data);
@@ -154,7 +155,7 @@ const LoginForm = ({ navigate }) => {
       }
 
       // שמירת הטוקן ב-Local Storage אם ההתחברות הצליחה
-      localStorage.setItem("token", data.token);
+      storeStorage.setItem("token", data.token);
       navigate("/online");
     } catch (err) {
 

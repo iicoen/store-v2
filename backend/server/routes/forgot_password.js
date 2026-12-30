@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const db = require("../config/database");
 const { authDebug, maskEmail } = require("../utils/authDebug");
 const { sanitizeEmailInput } = require("../utils/normalizeEmail");
+const { storeUrl } = require("../utils/storeUrl");
 
 const router = express.Router();
 
@@ -16,6 +17,7 @@ const GENERIC_MESSAGE = "אם קיים חשבון עם כתובת זו, נשלח
 router.post("/", async (req, res) => {
   const sanitized = sanitizeEmailInput(req.body.email);
   const email = sanitized.email;
+  const storeId = req.store.store_id;
   let token = null;
 
   if (!sanitized.valid) {
@@ -25,8 +27,8 @@ router.post("/", async (req, res) => {
 
   try {
     const [rows] = await db.promise().query(
-      "SELECT first_name, last_name, email FROM customers WHERE LOWER(email) = ? LIMIT 1",
-      [email]
+      "SELECT first_name, last_name, email FROM customers WHERE store_id = ? AND LOWER(email) = ? LIMIT 1",
+      [storeId, email]
     );
     authDebug("forgot:customer-lookup", { email: maskEmail(email), rows: rows.length });
 
@@ -37,8 +39,8 @@ router.post("/", async (req, res) => {
     const [recent] = await db.promise().query(
       `SELECT COUNT(*) AS recent_count, MAX(created_at) AS latest
        FROM passwordresets
-       WHERE LOWER(email) = ? AND created_at >= (NOW() - INTERVAL 1 HOUR)`,
-      [email]
+       WHERE store_id = ? AND LOWER(email) = ? AND created_at >= (NOW() - INTERVAL 1 HOUR)`,
+      [storeId, email]
     );
     const latestAgeSeconds = recent[0].latest
       ? (Date.now() - new Date(recent[0].latest).getTime()) / 1000
@@ -49,12 +51,12 @@ router.post("/", async (req, res) => {
     }
 
     const name = `${rows[0].first_name} ${rows[0].last_name}`;
-    await db.promise().query("DELETE FROM passwordresets WHERE LOWER(email) = ?", [email]);
+    await db.promise().query("DELETE FROM passwordresets WHERE store_id = ? AND LOWER(email) = ?", [storeId, email]);
     token = crypto.randomBytes(32).toString("hex");
-    const resetLink = `${process.env.FRONTEND_URL || "http://localhost:3000"}/reset-password/${token}`;
+    const resetLink = storeUrl(req.store, `reset-password/${token}`);
     const [insertResult] = await db.promise().query(
-      "INSERT INTO passwordresets (email, token) VALUES (?, ?)",
-      [email, token]
+      "INSERT INTO passwordresets (store_id, email, token) VALUES (?, ?, ?)",
+      [storeId, email, token]
     );
     authDebug("forgot:token-insert", { affectedRows: insertResult.affectedRows, insertId: insertResult.insertId });
 

@@ -19,10 +19,10 @@ function createAdminToken(admin) {
 }
 
 // דפדפן שאושר בקישור מהמייל מקבל אישור ל-30 יום. האישור לבדו לא נותן גישה, צריך גם סיסמה
-function isTrustedDevice(deviceToken, email) {
+function isTrustedDevice(deviceToken, admin) {
   try {
     const device = jwt.verify(deviceToken, SECRET_KEY);
-    return device.purpose === "admin-device" && device.email === email;
+    return device.purpose === "admin-device" && device.email === admin.email && device.store_id === admin.store_id;
   } catch {
     return false;
   }
@@ -48,9 +48,9 @@ router.post("/login", async (req, res) => {
       `SELECT users.user_id, users.customer_id, users.password_hash, customers.email
        FROM customers
        JOIN users ON users.customer_id = customers.customer_id
-       WHERE LOWER(customers.email) = ?
+       WHERE customers.store_id = ? AND LOWER(customers.email) = ?
        LIMIT 1`,
-      [email]
+      [req.store.store_id, email]
     );
 
     const user = rows[0];
@@ -62,14 +62,14 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
-    const admin = { user_id: user.user_id, customer_id: user.customer_id, email };
+    const admin = { store_id: req.store.store_id, user_id: user.user_id, customer_id: user.customer_id, email };
 
-    if (isTrustedDevice(req.body.deviceToken, email)) {
+    if (isTrustedDevice(req.body.deviceToken, admin)) {
       return res.json({ token: createAdminToken(admin) });
     }
 
     try {
-      await sendAdminLink(admin);
+      await sendAdminLink(admin, req.store);
     } catch (error) {
       console.error("Admin link email failed:", error.code || error.message);
       return res.status(503).json({ message: "לא ניתן לשלוח את קישור הכניסה למייל. בדוק את הגדרות המייל בשרת." });
@@ -83,12 +83,12 @@ router.post("/login", async (req, res) => {
 
 router.post("/verify-link", (req, res) => {
   const admin = consumeAdminLink(req.body?.code);
-  if (!admin || admin.email !== normalizeEmail(process.env.ADMIN_EMAIL)) {
+  if (!admin || admin.store_id !== req.store.store_id || admin.email !== normalizeEmail(process.env.ADMIN_EMAIL)) {
     return res.status(400).json({ message: "הקישור לא תקין או שפג תוקפו. היכנס שוב כדי לקבל קישור חדש." });
   }
   return res.json({
     token: createAdminToken(admin),
-    deviceToken: jwt.sign({ purpose: "admin-device", email: admin.email }, SECRET_KEY, { expiresIn: "30d" }),
+    deviceToken: jwt.sign({ purpose: "admin-device", store_id: admin.store_id, email: admin.email }, SECRET_KEY, { expiresIn: "30d" }),
   });
 });
 
@@ -100,7 +100,8 @@ const authenticateAdmin = (req, res, next) => {
 
   try {
       const decoded = jwt.verify(token, SECRET_KEY);
-      if (decoded.role !== "admin") {
+      // מנהל של חנות אחת לא נכנס לניהול של חנות אחרת
+      if (decoded.role !== "admin" || decoded.store_id !== req.store.store_id) {
           return res.status(403).json({ error: "Access denied" });
       }
       req.decoded=decoded;
@@ -120,6 +121,10 @@ function sendDbError(res, error, message, inUseMessage) {
   if (error.code === "ER_ROW_IS_REFERENCED_2" && inUseMessage) {
     return res.status(409).json({ message: inUseMessage });
   }
+  // המסד לא מאפשר לקשר מוצר לקטגוריה שלא קיימת בחנות הזו
+  if (error.code === "ER_NO_REFERENCED_ROW_2") {
+    return res.status(400).json({ message: "הקטגוריה לא נמצאה" });
+  }
   if (error.code === "ER_DUP_ENTRY") {
     return res.status(409).json({ message: "המייל או תעודת הזהות כבר רשומים" });
   }
@@ -130,7 +135,7 @@ function sendDbError(res, error, message, inUseMessage) {
 // קבלת רשימת לקוחות
 router.get('/customers', authenticateAdmin , async (req, res) => {
   try {    
-    const [rows] = await db.promise().query('SELECT * FROM customers');
+    const [rows] = await db.promise().query('SELECT * FROM customers WHERE store_id = ?', [req.store.store_id]);
     res.json(rows);
   } catch (error) {
     sendDbError(res, error, "שגיאה בטעינת הלקוחות");
@@ -161,9 +166,9 @@ router.post('/customers', authenticateAdmin , async (req, res) => {
   if (inputError) return res.status(400).json({ message: inputError });
   try {
     await db.promise().query(
-      `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) 
-      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      values
+      `INSERT INTO customers (store_id, first_name, last_name, identity_number, address, phone, email, shipping_address) 
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.store.store_id, ...values]
     );
     res.status(201).json({ message: 'Customer added successfully' });
   } catch (error) {
@@ -177,12 +182,13 @@ router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const { error: inputError, values } = parseCustomer(req.body);
   if (inputError) return res.status(400).json({ message: inputError });
   try {
-    await db.promise().query(
+    const [result] = await db.promise().query(
       `UPDATE customers 
       SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
-      WHERE customer_id = ?`,
-      [...values, customerId]
+      WHERE customer_id = ? AND store_id = ?`,
+      [...values, customerId, req.store.store_id]
     );
+    if (result.affectedRows === 0) return res.status(404).json({ message: "הלקוח לא נמצא" });
     res.json({ message: 'Customer updated successfully' });
   } catch (error) {
     sendDbError(res, error, "שגיאה בעדכון הלקוח");
@@ -194,10 +200,11 @@ router.delete('/customers/:id', authenticateAdmin, async (req, res) => {
   const customerId = req.params.id;
   
   try {
-    await db.withTransaction(async (connection) => {
-      await connection.query('DELETE FROM cartitems WHERE customer_id = ?', [customerId]);
-      await connection.query('DELETE FROM customers WHERE customer_id = ?', [customerId]);
+    const [result] = await db.withTransaction(async (connection) => {
+      await connection.query('DELETE FROM cartitems WHERE customer_id = ? AND store_id = ?', [customerId, req.store.store_id]);
+      return connection.query('DELETE FROM customers WHERE customer_id = ? AND store_id = ?', [customerId, req.store.store_id]);
     });
+    if (result.affectedRows === 0) return res.status(404).json({ message: "הלקוח לא נמצא" });
     res.json({ message: 'Customer deleted successfully' });
   } catch (error) {
     sendDbError(res, error, "שגיאה במחיקת הלקוח", "אי אפשר למחוק לקוח שיש לו הזמנות.");
@@ -232,9 +239,9 @@ router.post("/products", authenticateAdmin, async (req, res) => {
 
   try {
     await db.promise().query(
-      `INSERT INTO products (product_name, price, description, quantity_in_stock, recommended_quantity, image_url, category_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      values
+      `INSERT INTO products (store_id, product_name, price, description, quantity_in_stock, recommended_quantity, image_url, category_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [req.store.store_id, ...values]
     );
     res.status(201).json({ message: "Product added" });
   } catch (err) {
@@ -247,12 +254,13 @@ router.put('/products/:id', authenticateAdmin, async (req, res) => {
   if (error) return res.status(400).json({ message: error });
 
   try {
-    await db.promise().query(
+    const [result] = await db.promise().query(
       `UPDATE products
        SET product_name = ?, price = ?, description = ?, quantity_in_stock = ?, recommended_quantity = ?, image_url = ?, category_id = ?
-       WHERE product_id = ?`,
-      [...values, req.params.id]
+       WHERE product_id = ? AND store_id = ?`,
+      [...values, req.params.id, req.store.store_id]
     );
+    if (result.affectedRows === 0) return res.status(404).json({ message: "המוצר לא נמצא" });
     res.json({ message: 'Product updated successfully' });
   } catch (err) {
     sendDbError(res, err, "שגיאה בעדכון המוצר");
@@ -263,10 +271,11 @@ router.put('/products/:id', authenticateAdmin, async (req, res) => {
 router.delete("/products/:id", authenticateAdmin, async (req, res) => {
   const productId = req.params.id;
   try {
-    await db.withTransaction(async (connection) => {
-      await connection.query("DELETE FROM cartitems WHERE product_id = ?", [productId]);
-      await connection.query("DELETE FROM products WHERE product_id = ?", [productId]);
+    const [result] = await db.withTransaction(async (connection) => {
+      await connection.query("DELETE FROM cartitems WHERE product_id = ? AND store_id = ?", [productId, req.store.store_id]);
+      return connection.query("DELETE FROM products WHERE product_id = ? AND store_id = ?", [productId, req.store.store_id]);
     });
+    if (result.affectedRows === 0) return res.status(404).json({ message: "המוצר לא נמצא" });
     res.json({ message: "Product deleted" });
   } catch (err) {
     sendDbError(res, err, "שגיאה במחיקת המוצר", "אי אפשר למחוק מוצר שכבר נמכר. אפשר לעדכן את המלאי שלו ל-0.");
@@ -278,7 +287,7 @@ router.post('/categories', authenticateAdmin, async (req, res) => {
   const category_name = String(req.body.category_name ?? "").trim();
   if (!category_name) return res.status(400).json({ message: "חסר שם קטגוריה" });
   try {
-      await db.promise().query('INSERT INTO categories (category_name) VALUES (?)', [category_name]);
+      await db.promise().query('INSERT INTO categories (store_id, category_name) VALUES (?, ?)', [req.store.store_id, category_name]);
       res.status(201).json({ message: 'קטגוריה נוספה בהצלחה' });
   } catch (error) {
       if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "הקטגוריה כבר קיימת" });
@@ -297,7 +306,9 @@ router.get('/orders', authenticateAdmin, async (req, res) => {
               c.first_name, c.last_name, c.email, c.phone, c.shipping_address, c.address
        FROM invoices i
        LEFT JOIN customers c ON c.customer_id = i.customer_id
-       ORDER BY i.invoice_id DESC`
+       WHERE i.store_id = ?
+       ORDER BY i.invoice_id DESC`,
+      [req.store.store_id]
     );
     res.json(orders);
   } catch (error) {
@@ -311,8 +322,8 @@ router.get('/orders/:id/items', authenticateAdmin, async (req, res) => {
       `SELECT ii.item_id, p.product_name, ii.quantity, ii.unit_price
        FROM invoiceitems ii
        JOIN products p ON p.product_id = ii.product_id
-       WHERE ii.invoice_id = ?`,
-      [req.params.id]
+       WHERE ii.invoice_id = ? AND ii.store_id = ?`,
+      [req.params.id, req.store.store_id]
     );
     res.json(items);
   } catch (error) {
@@ -330,8 +341,8 @@ router.put('/orders/:id/status', authenticateAdmin, async (req, res) => {
   try {
     const result = await db.withTransaction(async (connection) => {
       const [rows] = await connection.query(
-        "SELECT payment_status FROM invoices WHERE invoice_id = ? FOR UPDATE",
-        [req.params.id]
+        "SELECT payment_status FROM invoices WHERE invoice_id = ? AND store_id = ? FOR UPDATE",
+        [req.params.id, req.store.store_id]
       );
       if (rows.length === 0) return { status: 404, message: "ההזמנה לא נמצאה" };
       const current = rows[0].payment_status;
@@ -365,23 +376,27 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
                 COALESCE(SUM(CASE WHEN payment_status = 'Paid' THEN total_amount END), 0) AS paid_total,
                 COALESCE(SUM(CASE WHEN payment_status = 'Pending' THEN total_amount END), 0) AS pending_total,
                 COUNT(CASE WHEN payment_status = 'Canceled' THEN 1 END) AS canceled_count
-         FROM invoices`
+         FROM invoices
+         WHERE store_id = ?`,
+        [req.store.store_id]
       ),
       db.promise().query(
         `SELECT p.product_id, p.product_name, SUM(ii.quantity) AS units_sold, SUM(ii.quantity * ii.unit_price) AS sales_total
          FROM invoiceitems ii
          JOIN invoices i ON i.invoice_id = ii.invoice_id
          JOIN products p ON p.product_id = ii.product_id
-         WHERE i.payment_status <> 'Canceled'
+         WHERE i.store_id = ? AND i.payment_status <> 'Canceled'
          GROUP BY p.product_id, p.product_name
          ORDER BY units_sold DESC, p.product_id
-         LIMIT 5`
+         LIMIT 5`,
+        [req.store.store_id]
       ),
       db.promise().query(
         `SELECT product_id, product_name, quantity_in_stock, recommended_quantity
          FROM products
-         WHERE quantity_in_stock < recommended_quantity
-         ORDER BY quantity_in_stock, product_id`
+         WHERE store_id = ? AND quantity_in_stock < recommended_quantity
+         ORDER BY quantity_in_stock, product_id`,
+        [req.store.store_id]
       ),
     ]);
     res.json({ summary: summary[0], topProducts, lowStock });

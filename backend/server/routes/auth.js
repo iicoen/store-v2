@@ -42,8 +42,8 @@ router.post("/register", async (req, res) => {
 
   try {
     const [existing] = await db.promise().query(
-      "SELECT identity_number, email FROM customers WHERE identity_number = ? OR LOWER(email) = ?",
-      [normalizedIdentity, normalizedEmail]
+      "SELECT identity_number, email FROM customers WHERE store_id = ? AND (identity_number = ? OR LOWER(email) = ?)",
+      [req.store.store_id, normalizedIdentity, normalizedEmail]
     );
     authDebug("register:customer-lookup", { identity: maskIdentity(normalizedIdentity), email: maskEmail(normalizedEmail), rows: existing.length });
 
@@ -62,14 +62,14 @@ router.post("/register", async (req, res) => {
     // שתי ההוספות בטרנזקציה, כדי שלא יישאר לקוח בלי משתמש
     await db.withTransaction(async (connection) => {
       const [customerResult] = await connection.query(
-        `INSERT INTO customers (first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [first_name, last_name, normalizedIdentity, address, phone, normalizedEmail, shipping_address]
+        `INSERT INTO customers (store_id, first_name, last_name, identity_number, address, phone, email, shipping_address) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [req.store.store_id, first_name, last_name, normalizedIdentity, address, phone, normalizedEmail, shipping_address]
       );
 
       // הוספת המשתמש לטבלת המשתמשים עם הסיסמה המוצפנת
       const [userResult] = await connection.query(
-        `INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)`,
-        [customerResult.insertId, normalizedIdentity, passwordHash]
+        `INSERT INTO users (store_id, customer_id, identity_number, password_hash) VALUES (?, ?, ?, ?)`,
+        [req.store.store_id, customerResult.insertId, normalizedIdentity, passwordHash]
       );
       authDebug("register:user-insert", { customer_id: customerResult.insertId, user_id: userResult.insertId });
     });
@@ -103,7 +103,7 @@ router.post("/login", async (req, res) => {
              customers.email, customers.first_name, customers.last_name
       FROM customers
       JOIN users ON users.customer_id = customers.customer_id
-      WHERE ${isEmail ? "LOWER(customers.email) = ?" : "customers.identity_number = ?"}
+      WHERE customers.store_id = ? AND ${isEmail ? "LOWER(customers.email) = ?" : "customers.identity_number = ?"}
       LIMIT 1`;
     authDebug("login:request", {
       identifier_type: isEmail ? "email" : "identity",
@@ -111,7 +111,7 @@ router.post("/login", async (req, res) => {
       identifier_length: normalizedIdentifier.length,
       has_password: Boolean(password),
     });
-    const [results] = await db.promise().query(userQuery, [normalizedIdentifier]);
+    const [results] = await db.promise().query(userQuery, [req.store.store_id, normalizedIdentifier]);
     authDebug("login:user-lookup", { rows: results.length });
     if (results.length === 0) {
       return res.status(400).json({ message: "מייל, תעודת זהות או סיסמה שגויים" });
@@ -127,6 +127,7 @@ router.post("/login", async (req, res) => {
 
     const customerData = {
       userId: user.customer_id,
+      storeId: req.store.store_id,
       identity: user.identity_number,
       email: user.email,
       full_name: `${user.first_name} ${user.last_name}`,
@@ -142,10 +143,10 @@ router.post("/login", async (req, res) => {
 router.post("/verify-token", authenticateToken, async (req, res) => {
   try {
     // שים לב שהתהליך הזה מיותר אחרי ששידרגתי את הטוקן אפשר לשלוף את זה בצד שרת מהטוקן
-    const fullNameQuery = `SELECT CONCAT(first_name, ' ', last_name) AS full_name FROM customers WHERE identity_number = ?;`;
+    const fullNameQuery = `SELECT CONCAT(first_name, ' ', last_name) AS full_name FROM customers WHERE customer_id = ?;`;
     const [results] = await db
       .promise()
-      .query(fullNameQuery, [req.user.identity]); // מחכים לתוצאה של השאילתא
+      .query(fullNameQuery, [req.user.userId]); // מחכים לתוצאה של השאילתא
     const fullName = results.length > 0 ? results[0].full_name : null; // מחלצים את השם המלא // מדפיסים את השם המלא //
     res.status(200).json({ valid: true, userName: fullName }); // מחזירים את השם המלא
   } catch (queryError) {

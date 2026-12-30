@@ -15,6 +15,7 @@ import {
   Tab,
   Autocomplete,
 } from "@mui/material";
+import storeStorage from "../storeStorage";
 
 const ProductManagement = () => {
   const [products, setProducts] = useState([]);
@@ -60,7 +61,7 @@ const ProductManagement = () => {
   };
 
   const saveProduct = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.put(
         `${apiUrl}/api/admin/products/${editProduct.product_id}`,
@@ -77,7 +78,7 @@ const ProductManagement = () => {
 
   const deleteProduct = async (productId) => {
     if (!window.confirm("למחוק את המוצר? אי אפשר לשחזר אותו.")) return;
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.delete(`${apiUrl}/api/admin/products/${productId}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -91,7 +92,7 @@ const ProductManagement = () => {
   };
 
   const addProduct = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       await axios.post(`${apiUrl}/api/admin/products`, newProduct, {
         headers: { Authorization: `Bearer ${token}` },

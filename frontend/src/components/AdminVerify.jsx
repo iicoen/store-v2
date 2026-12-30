@@ -3,6 +3,7 @@ import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
 import { Box, Button, Typography } from "@mui/material";
 import apiUrl from "../config.js";
+import storeStorage from "../storeStorage";
 
 // הדף שנפתח מהקישור במייל. הכניסה בלחיצה, כדי שתוכנה שסורקת קישורים לא תנצל אותו
 const AdminVerify = () => {
@@ -16,8 +17,8 @@ const AdminVerify = () => {
     setError("");
     try {
       const response = await axios.post(`${apiUrl}/api/admin/verify-link`, { code });
-      localStorage.setItem("adminToken", response.data.token);
-      localStorage.setItem("adminDevice", response.data.deviceToken);
+      storeStorage.setItem("adminToken", response.data.token);
+      storeStorage.setItem("adminDevice", response.data.deviceToken);
       navigate("/adminPanel", { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || "שגיאה באישור הכניסה. נסה שוב.");

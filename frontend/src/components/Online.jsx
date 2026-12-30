@@ -11,6 +11,7 @@ import "../css/Online.css";
 import apiUrl from "../config.js";
 import MessagePopup from "./MessagePopup";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
+import storeStorage from "../storeStorage";
 
 const Online = () => {
   const [cart, setCart] = useState([]);
@@ -21,7 +22,7 @@ const Online = () => {
   const navigate = useNavigate();
   const [userName, setUserName] = useState(null);
   const [message, setMessage] = useState("");
-  const token = localStorage.getItem("token");
+  const token = storeStorage.getItem("token");
   const [categories, setCategories] = useState([]);
   // state לניהול מצב טעינה
   const [isLoading, setIsLoading] = useState(false);
@@ -239,7 +240,7 @@ const Online = () => {
         variant="contained"
         color="secondary"
         onClick={() => {
-          localStorage.removeItem("token");
+          storeStorage.removeItem("token");
           navigate("/login");
         }}
       >

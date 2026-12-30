@@ -27,16 +27,18 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   for (const table of ["cartitems", "invoiceitems", "invoices", "passwordresets", "users", "customers", "products", "categories"]) {
     await db.promise().query(`DELETE FROM ${table}`);
   }
+  await db.promise().query("DELETE FROM stores WHERE slug <> 'main'");
   const server = app.listen(0);
-  const base = `http://localhost:${server.address().port}`;
+  const root = `http://localhost:${server.address().port}`;
   t.after(() => {
     server.close();
     server.closeAllConnections();
     db.end();
   });
 
-  const call = async (method, path, { token, body } = {}) => {
-    const response = await fetch(base + path, {
+  // כל הבדיקות פונות לחנות main, אלא אם נמסרה חנות אחרת
+  const call = async (method, path, { token, body, store = "main" } = {}) => {
+    const response = await fetch(`${root}/stores/${store}${path}`, {
       method,
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -160,7 +162,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   await t.test("הזמנות במקביל לא מפריעות זו לזו", async () => {
     // כמות שגדולה מהמלאי נכנסת ישירות למסד, כמו כשהמלאי יורד אחרי שהמוצר כבר בסל
     await db.promise().query(
-      "INSERT INTO cartitems (customer_id, product_id, quantity) SELECT customer_id, ?, 9999 FROM customers WHERE email = 'b@example.com'",
+      "INSERT INTO cartitems (store_id, customer_id, product_id, quantity) SELECT store_id, customer_id, ?, 9999 FROM customers WHERE email = 'b@example.com'",
       [productId]
     );
     for (let i = 0; i < 10; i++) {
@@ -215,10 +217,124 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   await t.test("לקוח שהמנהל הוסיף יכול לקבוע סיסמה בקישור האיפוס", async () => {
     const customer = { first_name: "חדש", last_name: "לקוח", email: "new@example.com", identity_number: "" };
     assert.equal((await call("POST", "/api/admin/customers", { token: admin, body: customer })).status, 201);
-    await db.promise().query("INSERT INTO passwordresets (email, token) VALUES ('new@example.com', 'tok')");
+    await db.promise().query("INSERT INTO passwordresets (store_id, email, token) VALUES (1, 'new@example.com', 'tok')");
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 200);
     assert.equal((await call("POST", "/api/reset-password/tok", { body: { password: "Test1234" } })).status, 400);
     assert.ok(await login("new@example.com"));
+  });
+
+  await t.test("הפרדה מלאה בין חנויות", async (t) => {
+    const [{ insertId: otherStoreId }] = await db.promise().query("INSERT INTO stores (slug, store_name) VALUES ('other', 'חנות אחרת')");
+    const other = (method, path, options) => call(method, path, { ...options, store: "other" });
+    const person = { first_name: "בדיקה", last_name: "אחרת", identity_number: "111111118", email: "a@example.com", password: "Other1234" };
+    const [[mainCustomer]] = await db.promise().query("SELECT customer_id FROM customers WHERE store_id = 1 AND email = 'a@example.com'");
+    let otherToken, otherAdmin;
+
+    await t.test("כתובת של חנות", async () => {
+      assert.equal((await other("GET", "/")).body.store_name, "חנות אחרת");
+      assert.equal((await call("GET", "/api/products", { store: "missing" })).status, 404);
+      assert.equal((await fetch(`${root}/api/products`)).status, 404);
+      await db.promise().query("UPDATE stores SET is_active = 0 WHERE slug = 'other'");
+      assert.equal((await other("GET", "/api/products")).status, 404);
+      await db.promise().query("UPDATE stores SET is_active = 1 WHERE slug = 'other'");
+    });
+
+    await t.test("חשבון לקוח נפרד בכל חנות", async () => {
+      assert.equal((await other("POST", "/login", { body: { identifier: person.email, password: "Test1234" } })).status, 400);
+      assert.equal((await other("POST", "/register", { body: person })).status, 201);
+      assert.equal((await other("POST", "/register", { body: person })).status, 409);
+      assert.equal((await other("POST", "/login", { body: { identifier: person.email, password: "Test1234" } })).status, 400);
+      assert.equal((await call("POST", "/login", { body: { identifier: person.email, password: "Other1234" } })).status, 400);
+      otherToken = (await other("POST", "/login", { body: { identifier: "111111118", password: "Other1234" } })).body.token;
+      assert.equal((await other("POST", "/verify-token", { token: otherToken })).body.userName, "בדיקה אחרת");
+      assert.equal((await call("POST", "/verify-token", { token: a })).body.userName, "בדיקה לקוח");
+    });
+
+    await t.test("כניסה לחנות אחת לא תקפה בחנות אחרת", async () => {
+      for (const path of ["/api/cart", "/api/invoices"]) {
+        assert.equal((await other("GET", path, { token: a })).status, 403);
+        assert.equal((await call("GET", path, { token: otherToken })).status, 403);
+      }
+      assert.equal((await other("POST", "/api/checkout", { token: a })).status, 403);
+      for (const path of ["/api/admin/verify", "/api/admin/customers", "/api/admin/orders", "/api/admin/reports"]) {
+        assert.equal((await other("GET", path, { token: admin })).status, 403);
+      }
+    });
+
+    await t.test("כניסת מנהל וקישור במייל שייכים לחנות אחת", async () => {
+      await other("POST", "/register", { body: { ...person, identity_number: "333333334", email: "admin@example.com" } });
+      const before = mails.length;
+      assert.equal((await other("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Other1234" } })).status, 202);
+      assert.equal(mails.length, before + 1);
+      const code = /\/other\/admin-verify\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
+      const verified = await other("POST", "/api/admin/verify-link", { body: { code } });
+      otherAdmin = verified.body.token;
+      assert.equal((await other("GET", "/api/admin/verify", { token: otherAdmin })).status, 200);
+      assert.equal((await call("GET", "/api/admin/verify", { token: otherAdmin })).status, 403);
+
+      // קישור של חנות אחת לא עובד בחנות אחרת, וגם אישור הדפדפן לא
+      const { sendAdminLink } = require("../utils/adminLinks");
+      await sendAdminLink({ store_id: 987, email: "admin@example.com" }, { store_id: 987, slug: "x" });
+      const foreign = /admin-verify\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
+      assert.equal((await call("POST", "/api/admin/verify-link", { body: { code: foreign } })).status, 400);
+      const { status, body } = await adminLogin(verified.body.deviceToken);
+      assert.equal(status, 202);
+      assert.equal(body.token, undefined);
+    });
+
+    await t.test("מנהל לא רואה ולא משנה נתונים של חנות אחרת", async () => {
+      assert.deepEqual((await other("GET", "/api/products")).body, []);
+      assert.deepEqual((await other("GET", "/api/categories")).body, []);
+      assert.deepEqual((await other("GET", "/api/admin/orders", { token: otherAdmin })).body, []);
+      assert.deepEqual((await other("GET", `/api/admin/orders/${invoiceId}/items`, { token: otherAdmin })).body, []);
+      const customers = (await other("GET", "/api/admin/customers", { token: otherAdmin })).body;
+      assert.ok(customers.length === 2 && customers.every((customer) => customer.store_id === otherStoreId));
+      const reports = (await other("GET", "/api/admin/reports", { token: otherAdmin })).body;
+      assert.equal(reports.summary.orders_count, 0);
+      assert.deepEqual([reports.topProducts, reports.lowStock], [[], []]);
+
+      const product = { name: "נגנב", price: 1, quantity: 1 };
+      const customer = { first_name: "נגנב", last_name: "נגנב" };
+      const attempts = [
+        ["PUT", `/api/admin/products/${productId}`, product],
+        ["DELETE", `/api/admin/products/${productId}`],
+        ["PUT", `/api/admin/customers/${mainCustomer.customer_id}`, customer],
+        ["DELETE", `/api/admin/customers/${mainCustomer.customer_id}`],
+        ["PUT", `/api/admin/orders/${invoiceId}/status`, { status: "Paid" }],
+      ];
+      for (const [method, path, body] of attempts) {
+        assert.equal((await other(method, path, { token: otherAdmin, body })).status, 404, `${method} ${path}`);
+      }
+      assert.equal((await call("GET", "/api/products")).body[0].product_name, "ספר");
+
+      const [mainCategory] = (await call("GET", "/api/categories")).body;
+      const linked = { ...product, category_id: mainCategory.category_id };
+      assert.equal((await other("POST", "/api/admin/products", { token: otherAdmin, body: linked })).status, 400);
+      // אותו שם קטגוריה מותר בשתי חנויות
+      assert.equal((await other("POST", "/api/admin/categories", { token: otherAdmin, body: { category_name: "ספרים" } })).status, 201);
+    });
+
+    await t.test("אי אפשר לקנות מוצר של חנות אחרת", async () => {
+      await db.promise().query("UPDATE products SET quantity_in_stock = 5 WHERE product_id = ?", [productId]);
+      const body = { product_id: productId, quantity: 1 };
+      assert.equal((await other("POST", "/updateCart", { token: otherToken, body })).status, 404);
+      assert.equal((await other("PUT", "/api/updateCartItem", { token: otherToken, body })).status, 404);
+      // גם אם הקוד טועה, המסד עצמו חוסם את הקשר
+      const [[{ customer_id }]] = await db.promise().query("SELECT customer_id FROM customers WHERE store_id = ? LIMIT 1", [otherStoreId]);
+      await assert.rejects(
+        db.promise().query("INSERT INTO cartitems (store_id, customer_id, product_id, quantity) VALUES (?, ?, ?, 1)", [otherStoreId, customer_id, productId]),
+        { code: "ER_NO_REFERENCED_ROW_2" }
+      );
+      await assert.rejects(db.promise().query("INSERT INTO categories (category_name) VALUES ('בלי חנות')"), { code: "ER_NO_DEFAULT_FOR_FIELD" });
+    });
+
+    await t.test("איפוס סיסמה משנה רק את החשבון בחנות שלו", async () => {
+      await db.promise().query("INSERT INTO passwordresets (store_id, email, token) VALUES (?, 'a@example.com', 'other-tok')", [otherStoreId]);
+      assert.equal((await call("POST", "/api/reset-password/other-tok", { body: { password: "Changed123" } })).status, 400);
+      assert.equal((await other("POST", "/api/reset-password/other-tok", { body: { password: "Changed123" } })).status, 200);
+      assert.equal((await other("POST", "/login", { body: { identifier: "a@example.com", password: "Changed123" } })).status, 200);
+      assert.ok(await login("a@example.com"));
+    });
   });
 
   await t.test("תוקף כרטיס", async () => {

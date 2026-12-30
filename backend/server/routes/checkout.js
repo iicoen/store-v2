@@ -100,7 +100,7 @@ class CheckoutError extends Error {
 }
 
 // שומר את ההזמנה: חשבונית, פריטים, הורדת מלאי וריקון הסל, הכול בטרנזקציה אחת
-async function saveOrder(connection, customerId) {
+async function saveOrder(connection, storeId, customerId) {
   // FOR UPDATE נועל את השורות, כדי ששני לקוחות לא יקנו את אותו פריט אחרון
   const [items] = await connection.query(
     `SELECT cartitems.product_id, cartitems.quantity, products.product_name, products.price, products.quantity_in_stock
@@ -127,15 +127,15 @@ async function saveOrder(connection, customerId) {
   // המחיר נלקח מהמסד ולא מהדפדפן. החישוב באגורות מונע שגיאות עיגול
   const totalAmount = items.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0) / 100;
   const [invoiceResult] = await connection.query(
-    "INSERT INTO invoices (customer_id, total_amount, payment_status) VALUES (?, ?, 'Pending')",
-    [customerId, totalAmount]
+    "INSERT INTO invoices (store_id, customer_id, total_amount, payment_status) VALUES (?, ?, ?, 'Pending')",
+    [storeId, customerId, totalAmount]
   );
   const invoiceId = invoiceResult.insertId;
 
   for (const item of items) {
     await connection.query(
-      "INSERT INTO invoiceitems (invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)",
-      [invoiceId, item.product_id, item.quantity, item.price]
+      "INSERT INTO invoiceitems (store_id, invoice_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?, ?)",
+      [storeId, invoiceId, item.product_id, item.quantity, item.price]
     );
     await connection.query(
       "UPDATE products SET quantity_in_stock = quantity_in_stock - ? WHERE product_id = ?",
@@ -148,12 +148,12 @@ async function saveOrder(connection, customerId) {
 }
 
 // אם שתי הזמנות ננעלו זו על זו, המסד מבטל אחת מהן ואפשר פשוט לנסות שוב
-async function saveOrderWithRetry(customerId, attemptsLeft = 3) {
+async function saveOrderWithRetry(storeId, customerId, attemptsLeft = 3) {
   try {
-    return await db.withTransaction((connection) => saveOrder(connection, customerId));
+    return await db.withTransaction((connection) => saveOrder(connection, storeId, customerId));
   } catch (error) {
     if (error.code === "ER_LOCK_DEADLOCK" && attemptsLeft > 1) {
-      return saveOrderWithRetry(customerId, attemptsLeft - 1);
+      return saveOrderWithRetry(storeId, customerId, attemptsLeft - 1);
     }
     throw error;
   }
@@ -162,7 +162,7 @@ async function saveOrderWithRetry(customerId, attemptsLeft = 3) {
 router.post("/checkout", authenticateToken, async (req, res) => {
   let order;
   try {
-    order = await saveOrderWithRetry(req.user.userId);
+    order = await saveOrderWithRetry(req.store.store_id, req.user.userId);
   } catch (error) {
     if (error instanceof CheckoutError) {
       return res.status(error.status).json({ success: false, message: error.message });

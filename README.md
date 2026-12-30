@@ -75,6 +75,15 @@ npm start
 
 The frontend runs on `http://localhost:3000` by default.
 
+## Stores
+
+Several stores share one site and one database. The store name is the first part of the address:
+
+- Site: `http://localhost:3000/main`
+- API: `http://localhost:3001/stores/main/api/products`
+
+`npm run migrate` creates the first store, `main`, and moves existing data into it. Every table has a `store_id` column, and every query must filter by `req.store.store_id`. The foreign keys include `store_id`, so the database rejects links between different stores. Customers have a separate account in each store, and a login to one store is not valid in another.
+
 ## Environment variables
 
 Backend (`backend/server/process.env`):
@@ -108,13 +117,13 @@ Regular users can sign in with either their email address or identity number. Em
 
 Checkout reads cart items and prices from the database, saves the invoice and items in a transaction, decrements stock, and clears the cart before responding. If invoice PDF/email delivery fails after the order is saved, the response includes `emailSent: false` and a warning code. The Hebrew invoice font (Rubik, SIL Open Font License) is included in `backend/server/assets/fonts/`; set `INVOICE_FONT_PATH` to use a different one.
 
-Optional demo categories and products are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
+Optional demo categories and products for the `main` store are in `database/seed.sql`. It contains no customers, users, passwords, or orders and is safe to run more than once.
 
 Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
 
 ## Changing the database
 
-Every change to the tables is a new numbered file in `database/migrations`, for example `002_add_stores.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+Every change to the tables is a new numbered file in `database/migrations`, for example `003_add_store_managers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
 
 If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
 

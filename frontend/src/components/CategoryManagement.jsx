@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import axios from 'axios';
 import apiUrl from '../config.js';
+import storeStorage from "../storeStorage";
 const CategoryManagement = () => {
     const [categoryName, setCategoryName] = useState('');
 
     const handleAddCategory = async () => {
-        const token = localStorage.getItem('adminToken');
+        const token = storeStorage.getItem('adminToken');
         try {
             await axios.post(`${apiUrl}/api/admin/categories`, { category_name: categoryName }, {
                 headers: { Authorization: `Bearer ${token}` },

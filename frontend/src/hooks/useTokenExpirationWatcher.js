@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import storeStorage from "../storeStorage";
 
 // מחזיר כמה זמן נשאר לטוקן (באלפיות שנייה), או 0 אם הוא חסר, פגום או פג
 const getTimeUntilExpiration = (token) => {
@@ -13,7 +14,7 @@ const getTimeUntilExpiration = (token) => {
 };
 
 const useTokenExpirationWatcher = () => {
-  const token = localStorage.getItem("token");
+  const token = storeStorage.getItem("token");
   const navigate = useNavigate();
 
   useEffect(() => {

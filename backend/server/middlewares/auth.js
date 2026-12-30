@@ -13,6 +13,8 @@ function authenticateToken(req, res, next) {
      if (err) return res.status(403).json({ message: "Forbidden" });
     // טוקן של מנהל לא מכיל מזהה לקוח, ולכן לא מתאים למסלולים של לקוחות
     if (!user.userId) return res.status(403).json({ message: "Forbidden" });
+    // כניסה לחנות אחת לא תקפה בחנות אחרת
+    if (user.storeId !== req.store.store_id) return res.status(403).json({ message: "Forbidden" });
     req.user = user;
     next();
   });

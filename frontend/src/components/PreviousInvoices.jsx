@@ -3,13 +3,14 @@ import { Button, Typography, List, ListItem, ListItemText, Divider } from "@mui/
 import apiUrl from "../config.js";
 import "../css/PreviousInvoices.css";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
+import storeStorage from "../storeStorage";
 
 const PreviousInvoices = () => {
   const [invoices, setInvoices] = useState([]);
   const [selectedInvoiceItems, setSelectedInvoiceItems] = useState([]);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState(null);
   const [error, setError] = useState("");
-  const token = localStorage.getItem("token");
+  const token = storeStorage.getItem("token");
 
   // קריאה ל-Hook
   useTokenExpirationWatcher(); 

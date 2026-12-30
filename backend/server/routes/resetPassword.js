@@ -13,6 +13,7 @@ const router = express.Router();
 router.post("/:token", async (req, res) => {
   const { token } = req.params;
   const { password } = req.body;
+  const storeId = req.store.store_id;
 
   if (!isValidNewPassword(password)) {
     return res.status(400).json({ message: `הסיסמה חייבת להכיל לפחות ${MIN_PASSWORD_LENGTH} תווים` });
@@ -20,8 +21,8 @@ router.post("/:token", async (req, res) => {
 
   try {
     const resetEntry = await db.promise().query(
-      "SELECT * FROM passwordresets WHERE token = ? AND created_at >= (NOW() - INTERVAL 60 MINUTE)",
-      [token]
+      "SELECT * FROM passwordresets WHERE store_id = ? AND token = ? AND created_at >= (NOW() - INTERVAL 60 MINUTE)",
+      [storeId, token]
     );
     authDebug("reset:token-lookup", { rows: resetEntry[0].length });
     if (resetEntry[0].length === 0) return res.status(400).json({ message: "Invalid or expired token" });
@@ -32,7 +33,7 @@ router.post("/:token", async (req, res) => {
        const saltRounds = 10; // מספר הסבבים בהצפנה
        const hashedPassword = await bcrypt.hash(password, saltRounds);
 
-    const [rows] = await db.promise().query("SELECT customer_id, identity_number FROM customers WHERE LOWER(TRIM(email)) = ?", [email]);
+    const [rows] = await db.promise().query("SELECT customer_id, identity_number FROM customers WHERE store_id = ? AND LOWER(TRIM(email)) = ?", [storeId, email]);
     authDebug("reset:customer-lookup", { email: maskEmail(email), rows: rows.length });
     if (rows.length === 0) {
       return res.status(400).json({ message: "No customer found with this email" });
@@ -44,13 +45,13 @@ router.post("/:token", async (req, res) => {
     if (updateResult.affectedRows === 0) {
       // לקוח שהמנהל הוסיף עדיין אין לו משתמש. הקישור הגיע למייל שלו, ולכן אפשר ליצור אותו עכשיו
       await db.promise().query(
-        "INSERT INTO users (customer_id, identity_number, password_hash) VALUES (?, ?, ?)",
-        [customer_id, identity_number, hashedPassword]
+        "INSERT INTO users (store_id, customer_id, identity_number, password_hash) VALUES (?, ?, ?, ?)",
+        [storeId, customer_id, identity_number, hashedPassword]
       );
     }
 
 
-    await db.promise().query("DELETE FROM passwordresets WHERE LOWER(email) = ?", [email]);
+    await db.promise().query("DELETE FROM passwordresets WHERE store_id = ? AND LOWER(email) = ?", [storeId, email]);
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {

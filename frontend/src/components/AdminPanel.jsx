@@ -8,6 +8,7 @@ import { Box, Button, ButtonGroup, Paper, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
 import axios from "axios";
+import storeStorage from "../storeStorage";
 
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
@@ -16,7 +17,7 @@ const AdminPanel = () => {
 
   useEffect(() => {
     const verifyToken = async () => {
-      const token = localStorage.getItem("adminToken");
+      const token = storeStorage.getItem("adminToken");
       if (!token) {
         setIsAuthenticated(false);
         navigate("/login");
@@ -29,7 +30,7 @@ const AdminPanel = () => {
         setIsAuthenticated(true);
       } catch (error) {
         console.error("Token verification failed:", error.response?.data);
-        localStorage.removeItem("adminToken");
+        storeStorage.removeItem("adminToken");
         setIsAuthenticated(false);
         navigate("/login");
       }
@@ -48,7 +49,7 @@ const AdminPanel = () => {
   }, [navigate]);
 
   const logoutAdmin = async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = storeStorage.getItem("adminToken");
     try {
       if (token) {
         await axios.post(
@@ -60,7 +61,7 @@ const AdminPanel = () => {
     } catch (error) {
       console.error("Logout failed:", error.response?.data);
     } finally {
-      localStorage.removeItem("adminToken"); // מחיקת הטוקן מקומית
+      storeStorage.removeItem("adminToken"); // מחיקת הטוקן מקומית
       setIsAuthenticated(false);
       navigate("/login");
     }
