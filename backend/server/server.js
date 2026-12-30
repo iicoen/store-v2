@@ -20,7 +20,8 @@ app.use(cors({
 app.use("/stores/:storeSlug/api/admin/products/import", express.json({ limit: "1mb" }));
 app.use(express.json());
 
-// בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח
+// בענן יש שרתי ביניים לפני השרת. TRUST_PROXY הוא המספר שלהם, וכך מזהים את כתובת הלקוח.
+// מספר נמוך מדי מאחד גולשים שונים, ומספר גבוה מדי מאפשר לזייף כתובת
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
 // שירות הענן בודק כאן שהשרת חי. בלי פנייה למסד, כדי לא לבזבז את המכסה שלו

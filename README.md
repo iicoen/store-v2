@@ -103,7 +103,7 @@ Backend (`backend/server/process.env`):
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
 - `PORT` — backend port. Cloud platforms usually provide this automatically.
-- `TRUST_PROXY` — set to `1` when the backend runs behind one cloud proxy, so login limits count each visitor separately.
+- `TRUST_PROXY` — the number of proxies in front of the backend, so login limits count each visitor separately (`3` on Render). Too low groups visitors together; too high lets a visitor fake their address.
 - `AUTH_RATE_LIMIT` — failed login, registration, or password-reset requests allowed per address every 15 minutes (default 20).
 
 Frontend (`frontend/.env`):
@@ -156,6 +156,6 @@ Frontend: `cd frontend && npm test`.
 
 ## Deployment notes
 
-`render.yaml` describes a free deployment on Render with a TiDB Cloud database. Secrets are entered in the Render dashboard, never in the file. This setup has been prepared and tested locally, but not deployed yet.
+`render.yaml` describes a free deployment on Render with a TiDB Cloud database. Secrets are entered in the Render dashboard, never in the file. It is live at https://store-v2-site.onrender.com/main. The free server sleeps after 15 minutes without visitors, so the first request can take about a minute.
 
 Deploy the React frontend and Express backend as separate services, or serve the frontend build from a static host. Provision a MySQL database, set the backend environment variables in the hosting platform, and run `npm run migrate` in `backend/server`. Set `REACT_APP_API_URL` to the public backend URL before building the frontend. The database starts empty unless you optionally run `database/seed.sql`; register the admin user with `ADMIN_EMAIL`, then add categories and products from the admin area.
