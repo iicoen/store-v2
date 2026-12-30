@@ -6,6 +6,7 @@ const db = require("../config/database");
 const { authenticateToken } = require("../middlewares/auth");
 const { isValidIsraeliId } = require("../middlewares/isValidIsraeliId");
 const { authDebug, maskEmail, maskIdentity } = require("../utils/authDebug");
+const { findManager } = require("../utils/managers");
 const { normalizeEmail, sanitizeEmailInput } = require("../utils/normalizeEmail");
 const { MIN_PASSWORD_LENGTH, isNonEmptyString, isValidNewPassword } = require("../utils/validation");
 
@@ -148,7 +149,8 @@ router.post("/verify-token", authenticateToken, async (req, res) => {
       .promise()
       .query(fullNameQuery, [req.user.userId]); // מחכים לתוצאה של השאילתא
     const fullName = results.length > 0 ? results[0].full_name : null; // מחלצים את השם המלא // מדפיסים את השם המלא //
-    res.status(200).json({ valid: true, userName: fullName }); // מחזירים את השם המלא
+    const canManage = Boolean(await findManager(req.store.store_id, req.user.userId));
+    res.status(200).json({ valid: true, userName: fullName, canManage }); // מחזירים את השם המלא
   } catch (queryError) {
     console.error("Query Error:", queryError);
     res.status(500).json({ valid: false, error: "Database query failed" });

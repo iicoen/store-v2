@@ -2,12 +2,12 @@ const express = require("express");
 const router = express.Router();
 
 const db = require('../config/database');
-const { normalizeEmail, sanitizeEmailInput } = require('../utils/normalizeEmail');
-const { isNonEmptyString } = require('../utils/validation');
+const { sanitizeEmailInput } = require('../utils/normalizeEmail');
+const { authenticateToken } = require('../middlewares/auth');
+const { findManager } = require('../utils/managers');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
-const bcrypt = require("bcrypt");
 
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../process.env') });
@@ -15,56 +15,31 @@ require('dotenv').config({ path: path.join(__dirname, '../process.env') });
 const SECRET_KEY = process.env.SECRET_KEY;
 
 function createAdminToken(admin) {
-  return jwt.sign({ role: "admin", ...admin }, SECRET_KEY, { expiresIn: "1h" });
+  const { store_id, customer_id } = admin;
+  return jwt.sign({ role: "admin", store_id, customer_id }, SECRET_KEY, { expiresIn: "1h" });
 }
 
-// דפדפן שאושר בקישור מהמייל מקבל אישור ל-30 יום. האישור לבדו לא נותן גישה, צריך גם סיסמה
+// דפדפן שאושר בקישור מהמייל מקבל אישור ל-30 יום. האישור לבדו לא נותן גישה, צריך גם להיכנס לחנות
 function isTrustedDevice(deviceToken, admin) {
   try {
     const device = jwt.verify(deviceToken, SECRET_KEY);
-    return device.purpose === "admin-device" && device.email === admin.email && device.store_id === admin.store_id;
+    return device.purpose === "admin-device" && device.email === admin.email &&
+      device.store_id === admin.store_id && device.customer_id === admin.customer_id;
   } catch {
     return false;
   }
 }
 
-// כניסת מנהל: משתמש שהמייל שלו מוגדר ב-ADMIN_EMAIL.
-// בדפדפן חדש צריך גם ללחוץ על קישור שנשלח למייל, וכך רק בעל התיבה יכול להיכנס
-router.post("/login", async (req, res) => {
-  const email = normalizeEmail(req.body?.email);
-  const password = req.body?.password;
-  const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-
-  if (!adminEmail || !SECRET_KEY) {
-    return res.status(503).json({ error: "Admin login is not configured" });
-  }
-
-  if (!email || !isNonEmptyString(password)) {
-    return res.status(400).json({ error: "Email and password are required" });
-  }
-
+// מעבר למצב מנהל, אחרי כניסה רגילה לחנות. מותר למנהל של החנות ולמנהל הראשי (ADMIN_EMAIL).
+// בפעם הראשונה תמיד נשלח קישור למייל, כדי לוודא שהמייל באמת של המנהל.
+// אחר כך קישור נשלח רק בדפדפן חדש, ורק אם האימות הדו-שלבי פעיל
+router.post("/enter", authenticateToken, async (req, res) => {
   try {
-    const [rows] = await db.promise().query(
-      `SELECT users.user_id, users.customer_id, users.password_hash, customers.email
-       FROM customers
-       JOIN users ON users.customer_id = customers.customer_id
-       WHERE customers.store_id = ? AND LOWER(customers.email) = ?
-       LIMIT 1`,
-      [req.store.store_id, email]
-    );
+    const manager = await findManager(req.store.store_id, req.user.userId);
+    if (!manager) return res.status(403).json({ message: "אין לך הרשאת מנהל בחנות הזו" });
 
-    const user = rows[0];
-    const isPasswordMatch = user
-      ? await bcrypt.compare(password, user.password_hash)
-      : false;
-
-    if (!user || !isPasswordMatch || email !== adminEmail) {
-      return res.status(401).json({ error: "Invalid credentials" });
-    }
-
-    const admin = { store_id: req.store.store_id, user_id: user.user_id, customer_id: user.customer_id, email };
-
-    if (isTrustedDevice(req.body.deviceToken, admin)) {
+    const admin = { store_id: req.store.store_id, customer_id: manager.customer_id, email: manager.email };
+    if (manager.isVerified && (!manager.twoStepLogin || isTrustedDevice(req.body.deviceToken, admin))) {
       return res.json({ token: createAdminToken(admin) });
     }
 
@@ -74,42 +49,66 @@ router.post("/login", async (req, res) => {
       console.error("Admin link email failed:", error.code || error.message);
       return res.status(503).json({ message: "לא ניתן לשלוח את קישור הכניסה למייל. בדוק את הגדרות המייל בשרת." });
     }
-    return res.status(202).json({ message: "נשלח קישור כניסה למייל של המנהל. פתח אותו בדפדפן הזה." });
+    return res.status(202).json({ message: "נשלח אליך קישור למייל. פתח אותו בדפדפן הזה." });
   } catch (error) {
-    console.error("Admin login failed:", error);
-    return res.status(500).json({ error: "Admin login failed" });
+    console.error("Admin enter failed:", error);
+    return res.status(500).json({ message: "שגיאת שרת" });
   }
 });
 
-router.post("/verify-link", (req, res) => {
-  const admin = consumeAdminLink(req.body?.code);
-  if (!admin || admin.store_id !== req.store.store_id || admin.email !== normalizeEmail(process.env.ADMIN_EMAIL)) {
-    return res.status(400).json({ message: "הקישור לא תקין או שפג תוקפו. היכנס שוב כדי לקבל קישור חדש." });
+router.post("/verify-link", async (req, res) => {
+  const invalid = () =>
+    res.status(400).json({ message: "הקישור לא תקין או שפג תוקפו. עבור שוב למצב מנהל כדי לקבל קישור חדש." });
+  try {
+    const admin = consumeAdminLink(req.body?.code);
+    if (!admin || admin.store_id !== req.store.store_id) return invalid();
+
+    // ייתכן שההרשאה בוטלה או שהמייל הוחלף אחרי שהקישור נשלח
+    const manager = await findManager(admin.store_id, admin.customer_id);
+    if (!manager || manager.email !== admin.email) return invalid();
+
+    await db.promise().query(
+      "UPDATE customers SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE customer_id = ? AND store_id = ?",
+      [admin.customer_id, admin.store_id]
+    );
+    return res.json({
+      token: createAdminToken(admin),
+      deviceToken: jwt.sign({ purpose: "admin-device", ...admin }, SECRET_KEY, { expiresIn: "30d" }),
+    });
+  } catch (error) {
+    console.error("Admin link failed:", error);
+    return res.status(500).json({ message: "שגיאת שרת" });
   }
-  return res.json({
-    token: createAdminToken(admin),
-    deviceToken: jwt.sign({ purpose: "admin-device", store_id: admin.store_id, email: admin.email }, SECRET_KEY, { expiresIn: "30d" }),
-  });
 });
 
-const authenticateAdmin = (req, res, next) => {
+const authenticateAdmin = async (req, res, next) => {
   const token = req.headers.authorization?.split(" ")[1];
   if (!token) {
-      return res.status(403).json({ error: "Token is missing" });
+    return res.status(403).json({ error: "Token is missing" });
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, SECRET_KEY);
+  } catch (err) {
+    return res.status(403).json({ error: "Invalid or expired token" });
   }
 
   try {
-      const decoded = jwt.verify(token, SECRET_KEY);
-      // מנהל של חנות אחת לא נכנס לניהול של חנות אחרת
-      if (decoded.role !== "admin" || decoded.store_id !== req.store.store_id) {
-          return res.status(403).json({ error: "Access denied" });
-      }
-      req.decoded=decoded;
-      next();
-  } catch (err) {
-      return res.status(403).json({ error: "Invalid or expired token" });
+    // מנהל של חנות אחת לא נכנס לניהול של חנות אחרת
+    const isThisStore = decoded.role === "admin" && decoded.store_id === req.store.store_id;
+    const manager = isThisStore ? await findManager(decoded.store_id, decoded.customer_id) : null;
+    if (!manager?.isVerified) return res.status(403).json({ error: "Access denied" });
+    req.manager = manager;
+    return next();
+  } catch (error) {
+    return next(error);
   }
 };
+
+// פעולות של המנהל הראשי בלבד
+const requireMainAdmin = (req, res, next) =>
+  req.manager.isMainAdmin ? next() : res.status(403).json({ message: "רק המנהל הראשי יכול לבצע את הפעולה הזו" });
 
 // יציאת מנהל. הטוקן נמחק בדפדפן, והשרת לא שומר רשימת טוקנים
 router.post("/logout", (req, res) => {
@@ -176,7 +175,7 @@ router.post('/customers', authenticateAdmin , async (req, res) => {
   }
 });
 
-// עדכון פרטי לקוח
+// עדכון פרטי לקוח. מייל שהוחלף צריך אימות מחדש לפני כניסה למצב מנהל
 router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   const customerId = req.params.id;
   const { error: inputError, values } = parseCustomer(req.body);
@@ -184,14 +183,36 @@ router.put('/customers/:id', authenticateAdmin, async (req, res) => {
   try {
     const [result] = await db.promise().query(
       `UPDATE customers 
-      SET first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ? 
+      SET email_verified_at = IF(email <=> ?, email_verified_at, NULL),
+          first_name = ?, last_name = ?, identity_number = ?, address = ?, phone = ?, email = ?, shipping_address = ?
       WHERE customer_id = ? AND store_id = ?`,
-      [...values, customerId, req.store.store_id]
+      [values[5], ...values, customerId, req.store.store_id]
     );
     if (result.affectedRows === 0) return res.status(404).json({ message: "הלקוח לא נמצא" });
     res.json({ message: 'Customer updated successfully' });
   } catch (error) {
     sendDbError(res, error, "שגיאה בעדכון הלקוח");
+  }
+});
+
+// מינוי לקוח למנהל החנות, או ביטול המינוי
+router.put('/customers/:id/manager', authenticateAdmin, requireMainAdmin, async (req, res) => {
+  const isManager = req.body.is_manager;
+  if (typeof isManager !== "boolean") return res.status(400).json({ message: "הבקשה אינה תקינה" });
+  try {
+    const [[customer]] = await db.promise().query(
+      "SELECT email FROM customers WHERE customer_id = ? AND store_id = ?",
+      [req.params.id, req.store.store_id]
+    );
+    if (!customer) return res.status(404).json({ message: "הלקוח לא נמצא" });
+    if (isManager && !customer.email) return res.status(400).json({ message: "למנהל חייב להיות מייל" });
+    await db.promise().query(
+      "UPDATE customers SET is_manager = ? WHERE customer_id = ? AND store_id = ?",
+      [isManager, req.params.id, req.store.store_id]
+    );
+    res.json({ message: isManager ? "הלקוח מונה למנהל" : "המינוי בוטל" });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בעדכון ההרשאה");
   }
 });
 
@@ -405,9 +426,24 @@ router.get('/reports', authenticateAdmin, async (req, res) => {
   }
 });
 
-// פונקציית אימות טוקן
+// בדיקת הטוקן, ופרטי המנהל להצגה במסך
 router.get('/verify', authenticateAdmin, (req, res) => {
-  res.status(200).json({ message: 'Token is valid', admin: req.decoded });
+  res.status(200).json({ message: 'Token is valid', admin: req.manager });
+});
+
+// כל מנהל בוחר לעצמו אם לבקש קישור במייל בדפדפן חדש
+router.put('/two-step', authenticateAdmin, async (req, res) => {
+  const { enabled } = req.body;
+  if (typeof enabled !== "boolean") return res.status(400).json({ message: "הבקשה אינה תקינה" });
+  try {
+    await db.promise().query(
+      "UPDATE customers SET two_step_login = ? WHERE customer_id = ? AND store_id = ?",
+      [enabled, req.manager.customer_id, req.store.store_id]
+    );
+    res.json({ message: enabled ? "האימות הדו-שלבי הופעל" : "האימות הדו-שלבי כובה" });
+  } catch (error) {
+    sendDbError(res, error, "שגיאה בשמירת ההגדרה");
+  }
 });
 
 module.exports = router;

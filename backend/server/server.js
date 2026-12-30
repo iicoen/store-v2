@@ -28,7 +28,7 @@ app.use("/stores/:storeSlug", resolveStore, storeRouter);
 storeRouter.get("/", (req, res) => res.json({ slug: req.store.slug, store_name: req.store.store_name }));
 
 // הגבלת ניסיונות כניסה, הרשמה ואיפוס סיסמה
-storeRouter.use(["/login", "/api/admin/login", "/api/admin/verify-link"], createAuthLimiter());
+storeRouter.use(["/login", "/api/admin/enter", "/api/admin/verify-link"], createAuthLimiter());
 storeRouter.use("/register", createAuthLimiter());
 storeRouter.use(["/api/forgot-password", "/api/reset-password"], createAuthLimiter());
 

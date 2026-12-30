@@ -14,7 +14,7 @@ import {
 } from "@mui/material";
 import storeStorage from "../storeStorage";
 
-const CustomerManagement = () => {
+const CustomerManagement = ({ isMainAdmin }) => {
   const [customers, setCustomers] = useState([]);
   const [newCustomer, setNewCustomer] = useState({
     first_name: "",
@@ -125,7 +125,23 @@ const CustomerManagement = () => {
       alert(error.response?.data?.message || "שגיאה בהוספת הלקוח");
     }
   };
-  const hiddenFields = ["customer_id", "created_at", "updated_at"]; // שדות להסתרה
+
+  // מינוי מנהל לחנות או ביטול המינוי. מוצג רק למנהל הראשי
+  const changeManager = async (customer) => {
+    const name = `${customer.first_name} ${customer.last_name}`;
+    const question = customer.is_manager ? `לבטל את הרשאת המנהל של ${name}?` : `למנות את ${name} למנהל החנות?`;
+    if (!window.confirm(question)) return;
+    try {
+      await axios.put(
+        `${apiUrl}/api/admin/customers/${customer.customer_id}/manager`,
+        { is_manager: !customer.is_manager },
+        { headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` } }
+      );
+      fetchCustomerData();
+    } catch (error) {
+      alert(error.response?.data?.message || "שגיאה בעדכון ההרשאה");
+    }
+  };
 
 
   return (
@@ -153,6 +169,7 @@ const CustomerManagement = () => {
                 </Typography>
                 <Typography>טלפון: {customer.phone}</Typography>
                 <Typography>אימייל: {customer.email}</Typography>
+                {Boolean(customer.is_manager) && <Typography>מנהל החנות</Typography>}
               </CardContent>
               <CardActions>
                 <Button
@@ -161,6 +178,11 @@ const CustomerManagement = () => {
                 >
                   ערוך
                 </Button>
+                {isMainAdmin && (
+                  <Button onClick={() => changeManager(customer)}>
+                    {customer.is_manager ? "ביטול מנהל" : "מינוי למנהל"}
+                  </Button>
+                )}
               </CardActions>
             </Card>
           </Grid>
@@ -227,8 +249,7 @@ const CustomerManagement = () => {
     {editCustomer && (
       <>
         <Grid container spacing={2}>
-          {Object.keys(editCustomer)
-            .filter((field) => !hiddenFields.includes(field)) // הסרת שדות מוסתרים
+          {Object.keys(fieldLabels)
             .map((field) => (
               <Grid item xs={12} key={field}>
                 <TextField

@@ -21,6 +21,7 @@ const Online = () => {
   const [quantities, setQuantities] = useState({});
   const navigate = useNavigate();
   const [userName, setUserName] = useState(null);
+  const [canManage, setCanManage] = useState(false);
   const [message, setMessage] = useState("");
   const token = storeStorage.getItem("token");
   const [categories, setCategories] = useState([]);
@@ -51,6 +52,7 @@ const Online = () => {
         .then((data) => {
           if (data.valid) {
             setUserName(data.userName);
+            setCanManage(data.canManage);
             fetchCart(); // טוען את העגלה מהשרת
           } else {
 
@@ -223,6 +225,26 @@ const Online = () => {
       .toFixed(2);
   };
 
+  // מעבר למצב מנהל. בדפדפן חדש השרת שולח קישור למייל, והכניסה תושלם ממנו
+  const enterAdminMode = async () => {
+    try {
+      const res = await fetch(`${apiUrl}/api/admin/enter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ deviceToken: storeStorage.getItem("adminDevice") }),
+      });
+      const data = await res.json();
+      if (!data.token) {
+        setMessage(data.message || "שגיאה במעבר למצב מנהל");
+        return;
+      }
+      storeStorage.setItem("adminToken", data.token);
+      navigate("/adminPanel");
+    } catch {
+      setMessage("שגיאה במעבר למצב מנהל. נסה שוב.");
+    }
+  };
+
   // פונקציה לביצוע הזמנה
   const handleOrderSubmit = () => {
     navigate("/orderPage");
@@ -236,11 +258,17 @@ const Online = () => {
       <div>
         <h4>ברוך הבא {userName}</h4>
       </div>
+      {canManage && (
+        <Button variant="contained" onClick={enterAdminMode} sx={{ marginInlineEnd: 1 }}>
+          מעבר למצב מנהל
+        </Button>
+      )}
       <Button
         variant="contained"
         color="secondary"
         onClick={() => {
           storeStorage.removeItem("token");
+          storeStorage.removeItem("adminToken");
           navigate("/login");
         }}
       >

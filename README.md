@@ -16,7 +16,7 @@ This is the ongoing version. It started as a copy of [version 1](https://github.
 - Checkout flow with payment-details validation
 - Invoice persistence, PDF invoice generation, and invoice delivery by email
 - Previous invoice history and invoice item details
-- Admin area for managing products, customers, orders, categories, and reports, protected by a password, an `ADMIN_EMAIL` allowlist, and an email confirmation link on each new browser
+- One login for everyone. Store managers switch to admin mode from inside the store to manage products, customers, orders, categories, and reports. Admin mode requires a confirmed email and, unless the manager turns it off, an email link on each new browser
 
 Payment is a demo: no charge is made and card details are not stored. Card details are only checked for format, Israeli ID, and expiry. Orders are saved as `Pending`, and the admin can mark them as paid or cancel them. Canceling returns the items to stock. An inactive PayPal starting point for a future version is preserved in `backend/server/payments/paypal.skeleton.js`; it is not imported by the server or checkout route.
 
@@ -96,7 +96,7 @@ Backend (`backend/server/process.env`):
 - `SECRET_KEY`
 - `EMAIL_USER`
 - `EMAIL_PASS`
-- `ADMIN_EMAIL` — email of the single admin user. Register in the store with this email first, then use the same email and password in the admin login. On a new browser, a confirmation link is sent to this address; open it in that browser. The browser is then trusted for 30 days. This requires working `EMAIL_USER`, `EMAIL_PASS`, and `FRONTEND_URL` values.
+- `ADMIN_EMAIL` — email of the main admin, who can manage every store and appoint store managers. Register in the store with this email, log in, and click "מעבר למצב מנהל". The first time, and on every new browser, a confirmation link is sent to this address; open it in that browser. The browser is then trusted for 30 days. This requires working `EMAIL_USER`, `EMAIL_PASS`, and `FRONTEND_URL` values.
 - `FRONTEND_URL` — public frontend URL used in password-reset emails.
 - `CORS_ORIGIN` — allowed frontend origin, or a comma-separated list of origins.
 - `PORT` — backend port. Cloud platforms usually provide this automatically.
@@ -123,7 +123,7 @@ Password reset links expire after 60 minutes. Requesting a new link invalidates 
 
 ## Changing the database
 
-Every change to the tables is a new numbered file in `database/migrations`, for example `003_add_store_managers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+Every change to the tables is a new numbered file in `database/migrations`, for example `004_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
 
 If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
 

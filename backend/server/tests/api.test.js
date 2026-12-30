@@ -59,8 +59,11 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
   // המיילים לא נשלחים באמת בבדיקות, אלא נשמרים כאן
   const mails = [];
   require("../utils/mailer").sendMail = async (mail) => mails.push(mail);
-  const adminLogin = (deviceToken) =>
-    call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Test1234", deviceToken } });
+  // מנהל נכנס כמו כל לקוח, ואז עובר למצב מנהל
+  const adminCustomer = await login("admin@example.com");
+  const enterAdmin = (token, deviceToken, store) => call("POST", "/api/admin/enter", { token, body: { deviceToken }, store });
+  const adminLogin = (deviceToken) => enterAdmin(adminCustomer, deviceToken);
+  const lastCode = () => /admin-verify\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
   let admin;
 
   await t.test("כניסת מנהל דורשת קישור מהמייל בדפדפן חדש", async () => {
@@ -83,14 +86,12 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     const { deviceToken } = verified.body;
     assert.ok((await adminLogin(deviceToken)).body.token);
     assert.equal((await call("GET", "/api/admin/orders", { token: deviceToken })).status, 403);
-    assert.equal(
-      (await call("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "wrong", deviceToken } })).status,
-      401
-    );
-    assert.equal(
-      (await call("POST", "/api/admin/login", { body: { email: "a@example.com", password: "Test1234", deviceToken } })).status,
-      401
-    );
+    assert.equal((await enterAdmin(undefined, deviceToken)).status, 401);
+    assert.equal((await enterAdmin(a, deviceToken)).status, 403);
+    assert.equal((await enterAdmin(admin, deviceToken)).status, 403); // צריך כניסה רגילה, לא טוקן מנהל
+    assert.equal((await fetch(`${root}/stores/main/api/admin/login`, { method: "POST" })).status, 404);
+    assert.equal((await call("POST", "/verify-token", { token: adminCustomer })).body.canManage, true);
+    assert.equal((await call("POST", "/verify-token", { token: a })).body.canManage, false);
   });
 
   await t.test("בקשות בלי סיסמה לא מפילות את השרת", async () => {
@@ -98,7 +99,6 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.equal((await call("POST", "/login", { body: { identifier: "a@example.com", password: 5 } })).status, 400);
     assert.equal((await call("POST", "/register", { body: { email: "x@example.com" } })).status, 400);
     assert.equal((await call("POST", "/api/reset-password/abc", { body: {} })).status, 400);
-    assert.equal((await call("POST", "/api/admin/login", { body: { email: "admin@example.com" } })).status, 400);
     assert.equal((await call("GET", "/api/products")).status, 200);
   });
 
@@ -223,6 +223,64 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.ok(await login("new@example.com"));
   });
 
+  await t.test("מנהל חנות: מינוי, אימות מייל, אימות דו-שלבי וביטול", async () => {
+    const customers = (await call("GET", "/api/admin/customers", { token: admin })).body;
+    const idOf = (email) => customers.find((customer) => customer.email === email).customer_id;
+    const [bId, aId] = [idOf("b@example.com"), idOf("a@example.com")];
+    const appoint = (token, id, is_manager) => call("PUT", `/api/admin/customers/${id}/manager`, { token, body: { is_manager } });
+
+    assert.equal((await enterAdmin(b)).status, 403);
+    assert.equal((await appoint(b, bId, true)).status, 403);
+    assert.equal((await appoint(admin, bId, "yes")).status, 400);
+    assert.equal((await appoint(admin, 999999, true)).status, 404);
+    assert.equal((await appoint(admin, bId, true)).status, 200);
+    assert.equal((await call("POST", "/verify-token", { token: b })).body.canManage, true);
+
+    // גם כשהאימות הדו-שלבי כבוי, הכניסה הראשונה דורשת אימות מייל
+    await db.promise().query("UPDATE customers SET two_step_login = 0 WHERE customer_id = ?", [bId]);
+    const first = await enterAdmin(b);
+    assert.equal(first.status, 202);
+    assert.equal(first.body.token, undefined);
+    assert.equal(mails.at(-1).to, "b@example.com");
+    const { token: manager, deviceToken } = (await call("POST", "/api/admin/verify-link", { body: { code: lastCode() } })).body;
+    assert.equal((await call("GET", "/api/admin/orders", { token: manager })).status, 200);
+    assert.equal((await call("GET", "/api/admin/verify", { token: manager })).body.admin.isMainAdmin, false);
+
+    // רק המנהל הראשי ממנה מנהלים, ושדה is_manager בעריכת לקוח לא משפיע
+    assert.equal((await appoint(manager, aId, true)).status, 403);
+    const customerA = customers.find((customer) => customer.customer_id === aId);
+    await call("PUT", `/api/admin/customers/${aId}`, { token: manager, body: { ...customerA, is_manager: 1 } });
+    assert.equal((await enterAdmin(a)).status, 403);
+
+    const twoStep = (enabled) => call("PUT", "/api/admin/two-step", { token: manager, body: { enabled } });
+    assert.ok((await enterAdmin(b)).body.token);
+    assert.equal((await twoStep("no")).status, 400);
+    assert.equal((await twoStep(true)).status, 200);
+    assert.equal((await enterAdmin(b)).status, 202);
+    assert.equal(mails.at(-1).to, "b@example.com");
+    const oldCode = lastCode();
+    assert.ok((await enterAdmin(b, deviceToken)).body.token);
+    assert.equal((await adminLogin(deviceToken)).body.token, undefined); // אישור הדפדפן שייך למנהל אחד
+    assert.equal((await twoStep(false)).status, 200);
+
+    // מייל שהוחלף מבטל את האימות. עריכה בלי החלפת מייל לא
+    const customerB = customers.find((customer) => customer.customer_id === bId);
+    const editB = (email) => call("PUT", `/api/admin/customers/${bId}`, { token: admin, body: { ...customerB, email } });
+    await editB("b@example.com");
+    assert.equal((await call("GET", "/api/admin/orders", { token: manager })).status, 200);
+    await editB("b2@example.com");
+    assert.equal((await call("GET", "/api/admin/orders", { token: manager })).status, 403);
+    assert.equal((await call("POST", "/api/admin/verify-link", { body: { code: oldCode } })).status, 400);
+    await editB("b@example.com");
+    await db.promise().query("UPDATE customers SET email_verified_at = NOW() WHERE customer_id = ?", [bId]);
+    assert.equal((await call("GET", "/api/admin/orders", { token: manager })).status, 200);
+
+    // ביטול המינוי תופס מיד, גם אם המנהל כבר מחובר
+    assert.equal((await appoint(admin, bId, false)).status, 200);
+    assert.equal((await call("GET", "/api/admin/orders", { token: manager })).status, 403);
+    assert.equal((await enterAdmin(b, deviceToken)).status, 403);
+  });
+
   await t.test("הפרדה מלאה בין חנויות", async (t) => {
     const [{ insertId: otherStoreId }] = await db.promise().query("INSERT INTO stores (slug, store_name) VALUES ('other', 'חנות אחרת')");
     const other = (method, path, options) => call(method, path, { ...options, store: "other" });
@@ -264,7 +322,9 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     await t.test("כניסת מנהל וקישור במייל שייכים לחנות אחת", async () => {
       await other("POST", "/register", { body: { ...person, identity_number: "333333334", email: "admin@example.com" } });
       const before = mails.length;
-      assert.equal((await other("POST", "/api/admin/login", { body: { email: "admin@example.com", password: "Other1234" } })).status, 202);
+      const otherCustomer = (await other("POST", "/login", { body: { identifier: "admin@example.com", password: "Other1234" } })).body.token;
+      assert.equal((await enterAdmin(adminCustomer, undefined, "other")).status, 403);
+      assert.equal((await enterAdmin(otherCustomer, undefined, "other")).status, 202);
       assert.equal(mails.length, before + 1);
       const code = /\/other\/admin-verify\/([0-9a-f]{64})/.exec(mails.at(-1).html)[1];
       const verified = await other("POST", "/api/admin/verify-link", { body: { code } });

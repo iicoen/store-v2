@@ -32,7 +32,7 @@ const AdminVerify = () => {
         אישור כניסת מנהל
       </Typography>
       <Typography sx={{ marginBottom: "20px" }}>
-        אחרי האישור, הדפדפן הזה יזוהה למשך 30 יום ותספיק בו הסיסמה.
+        אחרי האישור, הדפדפן הזה יזוהה למשך 30 יום ולא תצטרך קישור נוסף.
       </Typography>
       <Button variant="contained" onClick={confirmLogin} disabled={isLoading}>
         כניסה לממשק הניהול

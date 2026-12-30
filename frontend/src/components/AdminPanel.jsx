@@ -4,42 +4,41 @@ import CustomerManagement from "./CustomerManagement";
 import OrderManagement from "./OrderManagement";
 import Reports from "./Reports";
 import CategoryManagement from "./CategoryManagement";
-import { Box, Button, ButtonGroup, Paper, Typography } from "@mui/material";
+import { Box, Button, ButtonGroup, FormControlLabel, Paper, Switch, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
 import axios from "axios";
-import storeStorage from "../storeStorage";
+import storeStorage, { keyOf } from "../storeStorage";
 
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [admin, setAdmin] = useState(null); // null = עוד לא אומת
   const navigate = useNavigate();
 
   useEffect(() => {
     const verifyToken = async () => {
       const token = storeStorage.getItem("adminToken");
       if (!token) {
-        setIsAuthenticated(false);
-        navigate("/login");
+        navigate("/online");
         return;
       }
       try {
-        await axios.get(`${apiUrl}/api/admin/verify`, {
+        const response = await axios.get(`${apiUrl}/api/admin/verify`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setIsAuthenticated(true);
+        setAdmin(response.data.admin);
       } catch (error) {
         console.error("Token verification failed:", error.response?.data);
         storeStorage.removeItem("adminToken");
-        setIsAuthenticated(false);
-        navigate("/login");
+        setAdmin(null);
+        navigate("/online");
       }
     };
 
     const handleStorageChange = (event) => {
-      if (event.key === "adminToken" && !event.newValue) {
-        setIsAuthenticated(false);
-        navigate("/login");
+      if (event.key === keyOf("adminToken") && !event.newValue) {
+        setAdmin(null);
+        navigate("/online");
       }
     };
 
@@ -48,22 +47,20 @@ const AdminPanel = () => {
     return () => window.removeEventListener("storage", handleStorageChange);
   }, [navigate]);
 
-  const logoutAdmin = async () => {
-    const token = storeStorage.getItem("adminToken");
+  // יציאה ממצב מנהל בלבד. המשתמש נשאר מחובר לחנות
+  const leaveAdminMode = () => {
+    storeStorage.removeItem("adminToken");
+    navigate("/online");
+  };
+
+  const changeTwoStep = async (enabled) => {
     try {
-      if (token) {
-        await axios.post(
-          `${apiUrl}/api/admin/logout`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-      }
+      await axios.put(`${apiUrl}/api/admin/two-step`, { enabled }, {
+        headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+      });
+      setAdmin((current) => ({ ...current, twoStepLogin: enabled }));
     } catch (error) {
-      console.error("Logout failed:", error.response?.data);
-    } finally {
-      storeStorage.removeItem("adminToken"); // מחיקת הטוקן מקומית
-      setIsAuthenticated(false);
-      navigate("/login");
+      alert(error.response?.data?.message || "שגיאה בשמירת ההגדרה");
     }
   };
 
@@ -72,7 +69,7 @@ const AdminPanel = () => {
       case "products":
         return <ProductManagement />;
       case "customers":
-        return <CustomerManagement />;
+        return <CustomerManagement isMainAdmin={admin.isMainAdmin} />;
       case "orders":
         return <OrderManagement />;
       case "reports":
@@ -84,7 +81,7 @@ const AdminPanel = () => {
     }
   };
 
-  if (!isAuthenticated) {
+  if (!admin) {
     return null;
   }
 
@@ -129,10 +126,17 @@ const AdminPanel = () => {
             padding: "10px 20px",
             fontSize: "16px",
           }}
-          onClick={logoutAdmin}
+          onClick={leaveAdminMode}
         >
-          יציאה
+          חזרה לחנות
         </Button>
+      </Box>
+
+      <Box sx={{ textAlign: "center", marginBottom: "20px" }}>
+        <FormControlLabel
+          control={<Switch checked={admin.twoStepLogin} onChange={(event) => changeTwoStep(event.target.checked)} />}
+          label="אימות דו-שלבי: קישור במייל בכל דפדפן חדש"
+        />
       </Box>
 
       {/* תפריט ניווט */}

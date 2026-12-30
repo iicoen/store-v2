@@ -16,7 +16,7 @@ function removeExpired() {
 
 async function sendAdminLink(admin, store) {
   removeExpired();
-  if ([...links.values()].some((link) => link.admin.store_id === store.store_id && Date.now() - link.sentAt < RESEND_DELAY)) return;
+  if ([...links.values()].some((link) => link.admin.store_id === store.store_id && link.admin.customer_id === admin.customer_id && Date.now() - link.sentAt < RESEND_DELAY)) return;
 
   const code = crypto.randomBytes(32).toString("hex");
   links.set(code, { admin, sentAt: Date.now() });
