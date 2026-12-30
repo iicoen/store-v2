@@ -4,11 +4,13 @@ import CustomerManagement from "./CustomerManagement";
 import OrderManagement from "./OrderManagement";
 import Reports from "./Reports";
 import CategoryManagement from "./CategoryManagement";
+import StoreSettings from "./StoreSettings";
 import { Box, Button, ButtonGroup, FormControlLabel, Paper, Switch, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
 import axios from "axios";
 import storeStorage, { keyOf } from "../storeStorage";
+import { saveStoreCode } from "../storeAccess";
 
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
@@ -26,6 +28,7 @@ const AdminPanel = () => {
         const response = await axios.get(`${apiUrl}/api/admin/verify`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+        saveStoreCode(response.data.accessCode); // לפני המסכים, כי הם טוענים מוצרים גם מחנות סגורה
         setAdmin(response.data.admin);
       } catch (error) {
         console.error("Token verification failed:", error.response?.data);
@@ -76,6 +79,8 @@ const AdminPanel = () => {
         return <Reports />;
       case "categories":
         return <CategoryManagement />;
+      case "settings":
+        return <StoreSettings />;
       default:
         return <ProductManagement />;
     }
@@ -150,7 +155,7 @@ const AdminPanel = () => {
         <ButtonGroup
           variant="contained"
           aria-label="Admin Panel Navigation"
-          sx={{ boxShadow: "0px 2px 4px rgba(0,0,0,0.2)" }}
+          sx={{ boxShadow: "0px 2px 4px rgba(0,0,0,0.2)", flexWrap: "wrap", justifyContent: "center" }}
         >
           <Button
             color={selectedSection === "products" ? "primary" : "secondary"}
@@ -181,6 +186,12 @@ const AdminPanel = () => {
             onClick={() => setSelectedSection("categories")}
           >
             ניהול קטגוריות
+          </Button>
+          <Button
+            color={selectedSection === "settings" ? "primary" : "secondary"}
+            onClick={() => setSelectedSection("settings")}
+          >
+            הגדרות חנות
           </Button>
         </ButtonGroup>
       </Box>

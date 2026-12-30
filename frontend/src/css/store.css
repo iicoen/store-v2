@@ -121,6 +121,8 @@
 .order-items { margin-top: 12px; padding: 4px 16px; border-radius: var(--radius); background: var(--panel); }
 .order-items .row:last-child { border: 0; }
 
+.demo-notice { margin: 0; padding: 8px 16px; background: #fff3cd; color: #664d03; font-size: 15px; text-align: center; }
+
 .error { color: var(--danger); font-weight: 600; }
 .success { color: var(--success); font-weight: 600; }
 .toast { position: fixed; z-index: 1400; top: 20px; right: 16px; left: 16px; width: fit-content; max-width: 480px; margin: 0 auto; padding: 14px 24px; border-radius: var(--radius); background: var(--ink); color: var(--page); font-weight: 600; text-align: center; }

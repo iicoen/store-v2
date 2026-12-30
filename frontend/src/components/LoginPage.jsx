@@ -1,13 +1,16 @@
 import React, { useState } from "react";
 import { TextField, Button, Box, Typography } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import storeStorage from "../storeStorage";
 import apiUrl from "../config.js";
 import AuthLayout from "./AuthLayout";
+import { enterAdminMode } from "../adminMode";
 
-const LoginPage = () => {
-  const [isLogin, setIsLogin] = useState(true);
+const LoginPage = ({ startWithRegister = false }) => {
+  const [isLogin, setIsLogin] = useState(!startWithRegister);
   const navigate = useNavigate();
+  // כניסת מנהל כשהחנות סגורה: ישר לממשק הניהול, ובלי הרשמה
+  const isAdminLogin = useLocation().search === "?admin";
 
   const toggleForm = () => setIsLogin((prev) => !prev);
 
@@ -17,25 +20,30 @@ const LoginPage = () => {
 
 
   return (
-    <AuthLayout title={isLogin ? "כניסה" : "הרשמה"}>
-      {isLogin ? <LoginForm navigate={navigate} /> : <RegisterForm setIsLogin={setIsLogin} />}
+    <AuthLayout title={isAdminLogin ? "כניסת מנהל" : isLogin ? "כניסה" : "הרשמה"}>
+      {isLogin || isAdminLogin ? <LoginForm navigate={navigate} isAdminLogin={isAdminLogin} /> : <RegisterForm setIsLogin={setIsLogin} />}
       <div className="auth-links">
-        <button type="button" className="link" onClick={toggleForm}>
-          {isLogin ? "אין לך חשבון? להרשמה" : "כבר יש לך חשבון? לכניסה"}
-        </button>
+        {!isAdminLogin && (
+          <button type="button" className="link" onClick={toggleForm}>
+            {isLogin ? "אין לך חשבון? להרשמה" : "כבר יש לך חשבון? לכניסה"}
+          </button>
+        )}
         <button type="button" className="link" onClick={forgotPassword}>שכחתי סיסמה</button>
       </div>
     </AuthLayout>
   );
 };
 
-const LoginForm = ({ navigate }) => {
+const LoginForm = ({ navigate, isAdminLogin }) => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    setError("");
+    setNotice("");
     try {
       const response = await fetch(`${apiUrl}/login`, {
         method: "POST",
@@ -52,7 +60,10 @@ const LoginForm = ({ navigate }) => {
       // שמירת הטוקן ב-Local Storage אם ההתחברות הצליחה
       storeStorage.setItem("token", data.token);
       storeStorage.removeItem("adminToken"); // אולי נשאר ממשתמש קודם בדפדפן הזה
-      navigate("/online");
+      if (!isAdminLogin) return navigate("/online");
+      const problem = await enterAdminMode();
+      if (problem) setNotice(problem);
+      else navigate("/adminPanel");
     } catch (err) {
 
       setError(err.message);
@@ -85,6 +96,7 @@ const LoginForm = ({ navigate }) => {
         onChange={(e) => setPassword(e.target.value)}
       />
       <button type="submit" className="btn btn-main wide">כניסה</button>
+      {notice && <Typography role="status" mt={2}>{notice}</Typography>}
       {error && (
         <Typography color="error" mt={2}>
           {error}

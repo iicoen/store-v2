@@ -7,6 +7,7 @@ import ProductList, { ProductListSkeleton } from "./ProductList";
 import SiteHeader from "./SiteHeader";
 import { formatPrice } from "../format";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
+import { enterAdminMode } from "../adminMode";
 import storeStorage from "../storeStorage";
 
 const Online = () => {
@@ -159,22 +160,12 @@ const Online = () => {
     showMessage(errorMessages[code] || "שגיאה בלתי צפויה.");
   };
 
-  // מעבר למצב מנהל. בדפדפן חדש השרת שולח קישור למייל, והכניסה תושלם ממנו
-  const enterAdminMode = async () => {
+  const goToAdmin = async () => {
     try {
-      const res = await fetch(`${apiUrl}/api/admin/enter`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ deviceToken: storeStorage.getItem("adminDevice") }),
-      });
-      const data = await res.json();
-      if (!data.token) {
-        clearTimeout(messageTimer.current);
-        setMessage(data.message || "שגיאה במעבר למצב מנהל");
-        return;
-      }
-      storeStorage.setItem("adminToken", data.token);
-      navigate("/adminPanel");
+      const problem = await enterAdminMode();
+      if (!problem) return navigate("/adminPanel");
+      clearTimeout(messageTimer.current);
+      setMessage(problem);
     } catch {
       showMessage("שגיאה במעבר למצב מנהל. נסה שוב.");
     }
@@ -203,7 +194,7 @@ const Online = () => {
     <>
       <SiteHeader search={search} homeLink="/online">
         {userName && <span>שלום {userName}</span>}
-        {canManage && <button type="button" className="link" onClick={enterAdminMode}>מעבר למצב מנהל</button>}
+        {canManage && <button type="button" className="link" onClick={goToAdmin}>מעבר למצב מנהל</button>}
         <button type="button" className="link" onClick={() => navigate("/previousInvoices")}>ההזמנות שלי</button>
         <button type="button" className="link" onClick={signOut}>יציאה</button>
         {cart.length > 0 && <a className="link to-cart" href="#cart">לסל, {formatPrice(cartTotal(cart))}</a>}
