@@ -223,6 +223,37 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.ok(await login("new@example.com"));
   });
 
+  await t.test("קטגוריות: שינוי שם, ומחיקה שלא מוחקת מוצרים", async () => {
+    const find = async (name) => (await call("GET", "/api/categories")).body.find((category) => category.category_name === name);
+    const product = async () => (await call("GET", "/api/products")).body.find((item) => item.product_id === productId);
+    const before = await product();
+    await call("POST", "/api/admin/categories", { token: admin, body: { category_name: "זמנית" } });
+    const { category_id: id } = await find("זמנית");
+    const url = `/api/admin/categories/${id}`;
+    const rename = (category_name, token = admin) => call("PUT", url, { token, body: { category_name } });
+    const remove = (expected_products, token = admin) => call("DELETE", url, { token, body: { expected_products } });
+
+    assert.equal((await rename("x", a)).status, 403);
+    assert.equal((await remove(0, a)).status, 403);
+    assert.equal((await rename("  ")).status, 400);
+    assert.equal((await rename("א".repeat(51))).status, 400);
+    assert.equal((await rename("ספרים")).status, 409);
+    assert.equal((await rename(" חדשה ")).status, 200);
+    assert.equal((await rename("חדשה")).status, 200); // אותו שם אינו שגיאה
+    assert.equal((await find("חדשה")).category_id, id);
+    assert.equal((await call("PUT", "/api/admin/categories/999999", { token: admin, body: { category_name: "x" } })).status, 404);
+
+    await db.promise().query("UPDATE products SET category_id = ? WHERE product_id = ?", [id, productId]);
+    assert.equal((await remove(undefined)).status, 400);
+    assert.equal((await remove(0)).status, 409); // מוצר נוסף לקטגוריה אחרי שהמסך נטען
+    assert.equal((await product()).category_id, id);
+    assert.equal((await remove(1)).status, 200);
+    assert.equal(await find("חדשה"), undefined);
+    assert.deepEqual([(await product()).category_id, (await product()).quantity_in_stock], [null, before.quantity_in_stock]);
+    assert.equal((await remove(0)).status, 404);
+    await db.promise().query("UPDATE products SET category_id = ? WHERE product_id = ?", [before.category_id, productId]);
+  });
+
   await t.test("עריכת מוצר: מהירה, ובלי לדרוס מכירות", async () => {
     const url = `/api/admin/products/${productId}`;
     const patch = (body, options = {}) => call("PATCH", url, { token: admin, body, ...options });
@@ -435,7 +466,10 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
 
       const product = { name: "נגנב", price: 1, quantity: 1 };
       const customer = { first_name: "נגנב", last_name: "נגנב" };
+      const [ownCategory] = (await call("GET", "/api/categories")).body;
       const attempts = [
+        ["PUT", `/api/admin/categories/${ownCategory.category_id}`, { category_name: "נגנב" }],
+        ["DELETE", `/api/admin/categories/${ownCategory.category_id}`, { expected_products: 0 }],
         ["PUT", `/api/admin/products/${productId}`, product],
         ["PATCH", `/api/admin/products/${productId}`, { price: 1 }],
         ["DELETE", `/api/admin/products/${productId}`],

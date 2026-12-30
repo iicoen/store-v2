@@ -392,15 +392,70 @@ router.post("/products/import", authenticateAdmin, async (req, res) => {
 });
 
 // הוספת קטגוריה חדשה
+const MAX_CATEGORY_NAME = 50; // כמו העמודה במסד
+
+function parseCategoryName(body) {
+  const name = String(body.category_name ?? "").trim();
+  if (!name) return { error: "חסר שם קטגוריה" };
+  if (name.length > MAX_CATEGORY_NAME) return { error: `שם הקטגוריה ארוך מ-${MAX_CATEGORY_NAME} תווים` };
+  return { name };
+}
+
+function sendCategoryError(res, err, message) {
+  if (err.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "הקטגוריה כבר קיימת" });
+  return sendDbError(res, err, message);
+}
+
 router.post('/categories', authenticateAdmin, async (req, res) => {
-  const category_name = String(req.body.category_name ?? "").trim();
-  if (!category_name) return res.status(400).json({ message: "חסר שם קטגוריה" });
+  const { error, name } = parseCategoryName(req.body);
+  if (error) return res.status(400).json({ message: error });
   try {
-      await db.promise().query('INSERT INTO categories (store_id, category_name) VALUES (?, ?)', [req.store.store_id, category_name]);
-      res.status(201).json({ message: 'קטגוריה נוספה בהצלחה' });
-  } catch (error) {
-      if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "הקטגוריה כבר קיימת" });
-      sendDbError(res, error, "שגיאה בהוספת קטגוריה");
+    await db.promise().query('INSERT INTO categories (store_id, category_name) VALUES (?, ?)', [req.store.store_id, name]);
+    return res.status(201).json({ message: 'קטגוריה נוספה בהצלחה' });
+  } catch (err) {
+    return sendCategoryError(res, err, "שגיאה בהוספת קטגוריה");
+  }
+});
+
+router.put('/categories/:id', authenticateAdmin, async (req, res) => {
+  const { error, name } = parseCategoryName(req.body);
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const [result] = await db.promise().query(
+      "UPDATE categories SET category_name = ? WHERE category_id = ? AND store_id = ?",
+      [name, req.params.id, req.store.store_id]
+    );
+    if (result.affectedRows === 0) return res.status(404).json({ message: "הקטגוריה לא נמצאה" });
+    return res.json({ message: "השם עודכן" });
+  } catch (err) {
+    return sendCategoryError(res, err, "שגיאה בעדכון הקטגוריה");
+  }
+});
+
+// המוצרים לא נמחקים, רק נשארים בלי קטגוריה. expected_products הוא המספר שהמנהל ראה ואישר
+router.delete('/categories/:id', authenticateAdmin, async (req, res) => {
+  const expected = req.body.expected_products;
+  if (!isCount(expected)) return res.status(400).json({ message: "הבקשה אינה תקינה" });
+  const ids = [req.store.store_id, req.params.id];
+  try {
+    const result = await db.withTransaction(async (connection) => {
+      const [[category]] = await connection.query(
+        "SELECT category_id FROM categories WHERE store_id = ? AND category_id = ? FOR UPDATE", ids
+      );
+      if (!category) return { status: 404, message: "הקטגוריה לא נמצאה" };
+      const [products] = await connection.query(
+        "SELECT product_id FROM products WHERE store_id = ? AND category_id = ? FOR UPDATE", ids
+      );
+      if (products.length !== expected) {
+        return { status: 409, message: `מספר המוצרים בקטגוריה השתנה ל-${products.length}. בדוק ונסה שוב.` };
+      }
+      await connection.query("UPDATE products SET category_id = NULL WHERE store_id = ? AND category_id = ?", ids);
+      await connection.query("DELETE FROM categories WHERE store_id = ? AND category_id = ?", ids);
+      return { status: 200, message: "הקטגוריה נמחקה" };
+    });
+    return res.status(result.status).json({ message: result.message });
+  } catch (err) {
+    return sendDbError(res, err, "שגיאה במחיקת הקטגוריה");
   }
 });
 
