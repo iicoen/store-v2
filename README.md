@@ -86,6 +86,8 @@ Several stores share one site and one database. The store name is the first part
 
 A manager can close a store under "הגדרות חנות" in the admin area. The API then answers `423` unless the request carries the store's code in the `X-Store-Code` header. Login, password reset and the admin area stay open. The same screen controls the "demo site" line, which also marks invoices as demo documents.
 
+Under "עיצוב החנות" a manager chooses the theme, main colour and logo of the store. Themes are defined in `frontend/src/theme/themes.js` and `frontend/src/css/themes.css`; the server accepts only the names listed in `backend/server/utils/storeDesign.js`. The admin area always uses the `clean` theme.
+
 ## Environment variables
 
 Backend (`backend/server/process.env`):
@@ -135,7 +137,7 @@ The browser reads the file and sends only the rows. The server checks every row,
 
 ## Changing the database
 
-Every change to the tables is a new numbered file in `database/migrations`, for example `006_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
+Every change to the tables is a new numbered file in `database/migrations`, for example `007_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.
 
 If a file fails halfway, MySQL keeps the changes made before the error. Back up a database with real data before updating it.
 

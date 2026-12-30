@@ -1,0 +1,64 @@
+/* מה שמיוחד לכל עיצוב, מעבר לצבעים ולגופן שב-theme/themes.js.
+   data-theme נמצא על המעטפת של האתר, וגם על התצוגה המקדימה בניהול */
+
+.store-root { background: var(--page); color: var(--ink); font-family: var(--font); }
+
+/* צבעוני */
+[data-theme="colorful"] .site-header { border: 0; background: #ffd12b; }
+[data-theme="colorful"] .site-name { font-weight: 900; }
+[data-theme="colorful"] .site-header .link { color: var(--ink); font-weight: 600; }
+[data-theme="colorful"] .site-header :focus-visible { outline-color: var(--ink); }
+[data-theme="colorful"] .home-text { background: #ffd12b; }
+[data-theme="colorful"] .page-heading,
+[data-theme="colorful"] .home-text h1,
+[data-theme="colorful"] .auth h1 { font-weight: 900; }
+[data-theme="colorful"] .text-input, [data-theme="colorful"] .btn { border-width: 2px; }
+[data-theme="colorful"] .chip { border: 2px solid var(--ink); border-radius: 0; font-weight: 600; }
+[data-theme="colorful"] .cart { border: 4px solid var(--ink); border-radius: 0; background: var(--page); }
+[data-theme="colorful"] .step, [data-theme="colorful"] .step-input { border-color: var(--ink); border-radius: 0; }
+[data-theme="colorful"] .products { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); margin-top: 16px; column-gap: 0; }
+[data-theme="colorful"] .product { padding: 20px; border: 0; background: #ffd12b; }
+[data-theme="colorful"] .product:nth-child(4n + 2) { background: #97d6ff; }
+[data-theme="colorful"] .product:nth-child(4n + 3) { background: #ffb8d6; }
+[data-theme="colorful"] .product:nth-child(4n) { background: #ff8a70; }
+[data-theme="colorful"] .product-picture { border-radius: 0; background: var(--page); }
+[data-theme="colorful"] .product-info h2 { font-size: 20px; font-weight: 700; }
+[data-theme="colorful"] .product-info p { color: var(--ink); }
+[data-theme="colorful"] .product-info .product-note { width: fit-content; padding: 0 8px; background: var(--ink); color: var(--page); }
+[data-theme="colorful"] .product-price { font-size: 26px; font-weight: 900; }
+[data-theme="colorful"] .product .btn { border-color: var(--ink); background: var(--ink); color: var(--page); }
+[data-theme="colorful"] .product .btn:hover { background: var(--page); color: var(--ink); }
+[data-theme="colorful"] .product .btn:disabled { background: transparent; color: var(--ink); }
+[data-theme="colorful"] .product .btn:focus-visible { outline-color: var(--ink); }
+
+/* ביתי */
+[data-theme="homely"] .site-header { border: 0; background: var(--accent); color: var(--on-accent); }
+[data-theme="homely"] .site-header .site-name, [data-theme="homely"] .site-header .link { color: var(--on-accent); }
+[data-theme="homely"] .site-header :focus-visible { outline-color: var(--on-accent); }
+[data-theme="homely"] .site-name { font-size: 26px; }
+[data-theme="homely"] .site-logo { padding: 4px 10px; border-radius: 10px; background: var(--page); }
+[data-theme="homely"] .home-text { background: var(--accent); color: var(--on-accent); }
+[data-theme="homely"] .home-text .btn { border-color: var(--page); background: var(--page); color: var(--accent-text); }
+[data-theme="homely"] .btn { border-radius: 26px; }
+[data-theme="homely"] .cart { border-radius: 24px; }
+[data-theme="homely"] .step { border-radius: 50%; }
+[data-theme="homely"] .products { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 32px 24px; margin-top: 24px; }
+[data-theme="homely"] .product { padding: 0; border: 0; }
+[data-theme="homely"] .product-picture { padding: 28px 24px 16px; border-radius: 110px 110px 18px 18px; background: #f6dce4; }
+[data-theme="homely"] .product:nth-child(3n + 2) .product-picture { background: #fbd9a0; }
+[data-theme="homely"] .product:nth-child(3n) .product-picture { background: var(--panel); }
+[data-theme="homely"] .product-info h2 { font-family: var(--heading-font); font-size: 22px; font-weight: 700; }
+
+/* בשניהם כל מוצר הוא כרטיס: תמונה, שם, ומתחת מחיר וכפתור */
+[data-theme="colorful"] .product, [data-theme="homely"] .product { flex-direction: column; align-items: stretch; gap: 12px; }
+[data-theme="colorful"] .product-picture, [data-theme="homely"] .product-picture { width: 100%; height: 190px; }
+[data-theme="colorful"] .product-info, [data-theme="homely"] .product-info { flex: 1 0 auto; }
+[data-theme="colorful"] .product-buy, [data-theme="homely"] .product-buy { flex-flow: row wrap; align-items: center; justify-content: space-between; }
+
+@media (max-width: 700px) {
+  [data-theme="colorful"] .products, [data-theme="homely"] .products { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-theme="homely"] .products { gap: 24px 16px; }
+  [data-theme="colorful"] .product { padding: 14px; }
+  [data-theme="colorful"] .product-picture, [data-theme="homely"] .product-picture { height: 130px; }
+  [data-theme="colorful"] .product-buy .btn, [data-theme="homely"] .product-buy .btn { flex: 1 1 100%; padding: 0 8px; }
+}

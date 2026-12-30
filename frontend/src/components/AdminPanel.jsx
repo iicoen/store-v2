@@ -4,8 +4,9 @@ import CustomerManagement from "./CustomerManagement";
 import OrderManagement from "./OrderManagement";
 import Reports from "./Reports";
 import CategoryManagement from "./CategoryManagement";
+import StoreDesign from "./StoreDesign";
 import StoreSettings from "./StoreSettings";
-import { Box, Button, ButtonGroup, FormControlLabel, Paper, Switch, Typography } from "@mui/material";
+import { Box, Button, ButtonGroup, Dialog, DialogActions, DialogTitle, FormControlLabel, Paper, Switch, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import apiUrl from '../config.js';
 import axios from "axios";
@@ -15,7 +16,17 @@ import { saveStoreCode } from "../storeAccess";
 const AdminPanel = () => {
   const [selectedSection, setSelectedSection] = useState("products");
   const [admin, setAdmin] = useState(null); // null = עוד לא אומת
+  const [designDraft, setDesignDraft] = useState(null); // עיצוב שעוד לא נשמר
+  const [isLeaving, setIsLeaving] = useState(false);
   const navigate = useNavigate();
+
+  // סגירת הדפדפן כשיש עיצוב שלא נשמר מציגה אזהרה
+  useEffect(() => {
+    if (!designDraft) return undefined;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [designDraft]);
 
   useEffect(() => {
     const verifyToken = async () => {
@@ -79,6 +90,8 @@ const AdminPanel = () => {
         return <Reports />;
       case "categories":
         return <CategoryManagement />;
+      case "design":
+        return <StoreDesign draft={designDraft} onDraftChange={setDesignDraft} />;
       case "settings":
         return <StoreSettings />;
       default:
@@ -131,11 +144,19 @@ const AdminPanel = () => {
             padding: "10px 20px",
             fontSize: "16px",
           }}
-          onClick={leaveAdminMode}
+          onClick={() => (designDraft ? setIsLeaving(true) : leaveAdminMode())}
         >
           חזרה לחנות
         </Button>
       </Box>
+
+      <Dialog open={isLeaving} onClose={() => setIsLeaving(false)} dir="rtl">
+        <DialogTitle>יש שינויים בעיצוב שלא נשמרו</DialogTitle>
+        <DialogActions>
+          <Button color="error" onClick={leaveAdminMode}>יציאה בלי לשמור</Button>
+          <Button variant="contained" onClick={() => { setIsLeaving(false); setSelectedSection("design"); }}>חזרה לעיצוב</Button>
+        </DialogActions>
+      </Dialog>
 
       <Box sx={{ textAlign: "center", marginBottom: "20px" }}>
         <FormControlLabel
@@ -186,6 +207,12 @@ const AdminPanel = () => {
             onClick={() => setSelectedSection("categories")}
           >
             ניהול קטגוריות
+          </Button>
+          <Button
+            color={selectedSection === "design" ? "primary" : "secondary"}
+            onClick={() => setSelectedSection("design")}
+          >
+            עיצוב החנות
           </Button>
           <Button
             color={selectedSection === "settings" ? "primary" : "secondary"}

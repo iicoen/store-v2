@@ -1,7 +1,8 @@
 import React, { useMemo } from "react";
 import { GlobalStyles } from "@mui/material";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
-import { getStoreTheme } from "./themes";
+import { getStoreTheme, toCssVars } from "./themes";
+import "../css/themes.css";
 
 // MUI מניח שהאתר משמאל לימין. בלי זה הכותרת של שדה מופיעה בצד הלא נכון
 const label = (x, y, scale = 1) => ({ transform: `translate(${x}px, ${y}px) scale(${scale})` });
@@ -35,16 +36,15 @@ const createMuiTheme = (vars) =>
   });
 
 // עוטף את האתר בעיצוב שנבחר. ה-CSS קורא את הערכים כמשתנים, למשל var(--accent)
-const StoreTheme = ({ themeId, children }) => {
-  const { vars, fontUrl } = getStoreTheme(themeId);
+const StoreTheme = ({ themeId, accentColor, children }) => {
+  const { vars, fontUrl } = useMemo(() => getStoreTheme(themeId, accentColor), [themeId, accentColor]);
   const muiTheme = useMemo(() => createMuiTheme(vars), [vars]);
-  const cssVars = Object.fromEntries(Object.entries(vars).map(([key, value]) => [`--${key}`, value]));
 
   return (
     <ThemeProvider theme={muiTheme}>
       <link rel="stylesheet" href={fontUrl} />
-      <GlobalStyles styles={{ ":root": cssVars }} />
-      {children}
+      <GlobalStyles styles={{ ":root": toCssVars(vars) }} />
+      <div className="store-root" data-theme={themeId}>{children}</div>
     </ThemeProvider>
   );
 };

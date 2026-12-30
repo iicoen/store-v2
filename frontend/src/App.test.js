@@ -75,6 +75,23 @@ test('חנות סגורה: מסך קוד, קוד שגוי, קוד נכון, וק
   expect(screen.queryByText(/להרשמה/)).not.toBeInTheDocument();
 });
 
+test('עיצוב החנות: צבע, גופן ולוגו מהשרת, ונשמרים לכניסה הבאה', async () => {
+  const get = jest.spyOn(axios.default ?? axios, 'get').mockResolvedValue({
+    data: { slug: 'shop-a', store_name: 'חנות הבדיקה', theme: 'homely', accent_color: '#aa3300', logo_version: 'abc' },
+  });
+  window.history.pushState({}, '', '/shop-a');
+  const { unmount } = render(<App />);
+  expect(await screen.findByRole('img', { name: 'חנות הבדיקה' })).toHaveAttribute('src', `${apiUrl}/api/logo?v=abc`);
+  const css = Array.from(document.styleSheets).flatMap(({ cssRules }) => Array.from(cssRules, (rule) => rule.cssText)).join('');
+  expect(css).toMatch(/--accent:\s*#aa3300/);
+  unmount();
+
+  get.mockReturnValue(new Promise(() => {})); // השרת עוד לא ענה
+  render(<App />);
+  expect(screen.getByText('ברוכים הבאים לחנות הבדיקה').closest('[data-theme]')).toHaveAttribute('data-theme', 'homely');
+  storeStorage.removeItem('look');
+});
+
 test('הכניסה נשמרת בנפרד לכל חנות', () => {
   localStorage.setItem('shop-b:token', 'b');
   storeStorage.setItem('token', 'a');

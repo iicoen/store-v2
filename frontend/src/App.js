@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import HomePage from './components/HomePage';
 import LoginPage from './components/LoginPage';
 import Online from './components/Online';
@@ -15,14 +15,34 @@ import DemoNotice from './components/DemoNotice';
 import StoreGate from './components/StoreGate';
 import StoreTheme from './theme/StoreTheme';
 import { StoreContext, useStore } from './storeContext';
+import storeStorage from './storeStorage';
 import apiUrl, { storeSlug } from './config';
 
 // עד שיהיה דף ראשי כללי, כתובת בלי שם חנות מובילה לחנות הראשונה
 const DEFAULT_STORE = "main";
 
+// העיצוב נשמר בדפדפן, כדי שבכניסה הבאה הדף ייפתח בו מיד ולא יתחלף אחרי תשובת השרת
+const LOOK_KEY = "look";
+const savedLook = () => {
+  try {
+    return JSON.parse(storeStorage.getItem(LOOK_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+
+// ממשק הניהול נשאר תמיד בעיצוב הנקי
+const PageTheme = ({ children }) => {
+  const { theme, accent_color } = useStore();
+  const isAdmin = /^\/adminPanel(\/|$)/i.test(useLocation().pathname);
+  return isAdmin
+    ? <StoreTheme themeId="clean">{children}</StoreTheme>
+    : <StoreTheme themeId={theme} accentColor={accent_color}>{children}</StoreTheme>;
+};
+
 function App() {
   const defaultStore = useStore();
-  const [store, setStore] = useState(defaultStore);
+  const [store, setStore] = useState(() => ({ ...defaultStore, ...savedLook() }));
   const [isMissing, setIsMissing] = useState(false);
 
   useEffect(() => {
@@ -37,6 +57,11 @@ function App() {
     }).catch((error) => setIsMissing(error.response?.status === 404));
   }, []);
 
+  const { slug, store_name, theme, accent_color, logo_version } = store;
+  useEffect(() => {
+    if (slug) storeStorage.setItem(LOOK_KEY, JSON.stringify({ store_name, theme, accent_color, logo_version }));
+  }, [slug, store_name, theme, accent_color, logo_version]);
+
   // מסך ההגדרות מעדכן כאן שינוי, כדי שיופיע מיד בכל האתר
   const updateStore = useCallback((changes) => setStore((current) => ({ ...current, ...changes })), []);
   const storeValue = useMemo(() => ({ ...store, updateStore }), [store, updateStore]);
@@ -46,9 +71,9 @@ function App() {
 
   // basename מוסיף את שם החנות לכל הכתובות, ולכן navigate("/login") נשאר בתוך החנות
   return (
-    <StoreTheme themeId={store.theme}>
-      <StoreContext.Provider value={storeValue}>
-        <Router basename={`/${storeSlug}`}>
+    <StoreContext.Provider value={storeValue}>
+      <Router basename={`/${storeSlug}`}>
+        <PageTheme>
           <DemoNotice />
           <StoreGate>
             <Routes>
@@ -65,9 +90,9 @@ function App() {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </StoreGate>
-        </Router>
-      </StoreContext.Provider>
-    </StoreTheme>
+        </PageTheme>
+      </Router>
+    </StoreContext.Provider>
   );
 }
 
