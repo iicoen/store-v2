@@ -18,7 +18,7 @@ body:has(.side-panel) .admin-notice.admin-notice { right: 24px; left: auto; } /*
 
 /* דף הפתיחה */
 .today { max-width: 760px; }
-.today h1, .screen h1 { margin: 0 0 24px; font-size: 32px; line-height: 1.2; }
+.today h1, .screen h1, .screen-title { margin: 0 0 24px; font-size: 32px; line-height: 1.2; }
 .tasks { margin-bottom: 32px; }
 .tasks h2 { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 16px; font-weight: 600; }
 .tasks ul { margin: 0; padding: 0; list-style: none; }
@@ -100,11 +100,29 @@ body:has(.side-panel) .admin-notice.admin-notice { right: 24px; left: auto; } /*
 .file-name { margin-top: 8px; overflow-wrap: anywhere; }
 .sticky-actions { position: sticky; bottom: 0; margin-top: 12px; padding: 12px 0; background: var(--page); }
 .btn-danger { border-color: transparent; background: none; color: var(--danger); }
+.panel-link { display: inline-flex; align-items: center; min-height: 28px; color: var(--accent-text); }
+.list-count { color: var(--muted); }
+
+/* דוחות */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.stats > div { padding: 16px; border-radius: var(--radius); background: var(--panel); }
+.stats dt { color: var(--muted); font-size: 15px; }
+.stats dd { margin: 4px 0 0; font-size: 26px; font-weight: 700; overflow-wrap: anywhere; }
+.report { margin-top: 32px; }
+.report h2 { margin: 0 0 8px; font-size: 20px; }
+.bars { margin: 0; padding: 0; list-style: none; }
+.bars li { padding: 10px 0; }
+.bar-text { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.bar-text strong { font-weight: 600; }
+.bar-text > span { color: var(--muted); }
+.bar { display: block; min-width: 4px; height: 10px; border-radius: 4px 0 0 4px; background: var(--accent); }
 
 @media (max-width: 800px) {
   .side-panel.side-panel { width: 100%; max-height: 88vh; border-radius: 16px 16px 0 0; }
   .filters .text-input { flex-basis: 100%; }
   .filters select.text-input { flex: 1 1 0; min-width: 0; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats dd { font-size: 22px; }
   .screen .screen-head h1 { flex-basis: 100%; }
   .screen-head .btn { padding: 0 12px; }
   .side-panel.wide-panel { width: 100%; }
@@ -124,5 +142,5 @@ body:has(.side-panel) .admin-notice.admin-notice { right: 24px; left: auto; } /*
   .admin-notice.admin-notice { bottom: 80px; }
   body:has(.side-panel) .admin-notice.admin-notice { top: 12px; right: 8px; bottom: auto; left: 8px; } /* לא על הכפתורים שבתחתית החלון */
   .admin .design-save { bottom: 65px; }
-  .today h1, .screen h1 { margin-bottom: 20px; font-size: 27px; }
+  .today h1, .screen h1, .screen-title { margin-bottom: 20px; font-size: 27px; }
 }

@@ -68,7 +68,7 @@ const StoreSettings = ({ twoStepLogin, onTwoStepChange }) => {
 
   return (
     <Box sx={{ maxWidth: 640, padding: "10px" }}>
-      <Typography variant="h5" gutterBottom>הגדרות חנות</Typography>
+      <h1 className="screen-title">הגדרות</h1>
 
       <Typography variant="h6" component="h3" sx={{ marginTop: 3 }}>כניסה לחנות</Typography>
       <FormControlLabel

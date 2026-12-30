@@ -116,7 +116,7 @@ const StoreDesign = ({ draft, onDraftChange }) => {
   return (
     <Box sx={{ padding: "10px" }}>
       {Object.entries(THEMES).map(([id, theme]) => <link key={id} rel="stylesheet" href={theme.fontUrl} />)}
-      <Typography variant="h5" gutterBottom>עיצוב החנות</Typography>
+      <h1 className="screen-title">עיצוב החנות</h1>
       <div className="design">
         <div className="design-options">
           <fieldset className="design-group" disabled={isSaving}>
