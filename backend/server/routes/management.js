@@ -5,7 +5,7 @@ const db = require('../config/database');
 const { sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { authenticateToken } = require('../middlewares/auth');
 const { findManager } = require('../utils/managers');
-const { MAX_IMPORT_ROWS, MODES, buildImportPlan, saveImportPlan } = require('../utils/productImport');
+const { MAX_IMPORT_ROWS, MAX_PRICE, MODES, buildImportPlan, saveImportPlan, parseNumber, isCount } = require('../utils/productImport');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
@@ -271,22 +271,66 @@ router.post("/products", authenticateAdmin, async (req, res) => {
   }
 });
 
-router.put('/products/:id', authenticateAdmin, async (req, res) => {
+// מעדכן מוצר בלי לדרוס מכירות: expectedQuantity הוא המלאי שהמנהל ראה על המסך.
+// אם המלאי במסד כבר שונה והמנהל ניסה לשנות אותו, שום דבר לא נשמר
+async function updateProduct(req, res, changes, expectedQuantity) {
+  try {
+    const result = await db.withTransaction(async (connection) => {
+      const [[product]] = await connection.query(
+        "SELECT quantity_in_stock FROM products WHERE product_id = ? AND store_id = ? FOR UPDATE",
+        [req.params.id, req.store.store_id]
+      );
+      if (!product) return { status: 404, message: "המוצר לא נמצא" };
+
+      const values = { ...changes };
+      if (expectedQuantity !== undefined && values.quantity_in_stock !== undefined) {
+        if (values.quantity_in_stock === expectedQuantity) {
+          delete values.quantity_in_stock; // המנהל לא נגע במלאי, ולכן נשאר המלאי שבמסד
+        } else if (product.quantity_in_stock !== expectedQuantity) {
+          return { status: 409, message: `המלאי השתנה בינתיים ל-${product.quantity_in_stock}. בדוק ונסה שוב.` };
+        }
+      }
+      // שמות העמודות נקבעים בקוד ולא בבקשה
+      const columns = Object.keys(values);
+      if (columns.length > 0) {
+        await connection.query(
+          `UPDATE products SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE product_id = ? AND store_id = ?`,
+          [...Object.values(values), req.params.id, req.store.store_id]
+        );
+      }
+      return { status: 200, message: "Product updated successfully" };
+    });
+    return res.status(result.status).json({ message: result.message });
+  } catch (err) {
+    return sendDbError(res, err, "שגיאה בעדכון המוצר");
+  }
+}
+
+router.put('/products/:id', authenticateAdmin, (req, res) => {
   const { error, values } = parseProduct(req.body);
   if (error) return res.status(400).json({ message: error });
+  const [product_name, price, description, quantity_in_stock, recommended_quantity, image_url, category_id] = values;
+  const changes = { product_name, price, description, quantity_in_stock, recommended_quantity, image_url, category_id };
+  return updateProduct(req, res, changes, req.body.expected_quantity);
+});
 
-  try {
-    const [result] = await db.promise().query(
-      `UPDATE products
-       SET product_name = ?, price = ?, description = ?, quantity_in_stock = ?, recommended_quantity = ?, image_url = ?, category_id = ?
-       WHERE product_id = ? AND store_id = ?`,
-      [...values, req.params.id, req.store.store_id]
-    );
-    if (result.affectedRows === 0) return res.status(404).json({ message: "המוצר לא נמצא" });
-    res.json({ message: 'Product updated successfully' });
-  } catch (err) {
-    sendDbError(res, err, "שגיאה בעדכון המוצר");
+// עריכה מהירה מהטבלה: מחיר או מלאי בלבד
+router.patch('/products/:id', authenticateAdmin, (req, res) => {
+  const { price, quantity_in_stock, expected_quantity } = req.body;
+  const changes = {};
+  if (price !== undefined) {
+    const value = parseNumber(price);
+    if (value === null || !(value >= 0 && value <= MAX_PRICE)) return res.status(400).json({ message: "המחיר אינו תקין" });
+    changes.price = Math.round(value * 100) / 100;
   }
+  if (quantity_in_stock !== undefined) {
+    const value = parseNumber(quantity_in_stock);
+    if (value === null || !isCount(value)) return res.status(400).json({ message: "הכמות במלאי אינה תקינה" });
+    if (!isCount(expected_quantity)) return res.status(400).json({ message: "הבקשה אינה תקינה" });
+    changes.quantity_in_stock = value;
+  }
+  if (Object.keys(changes).length === 0) return res.status(400).json({ message: "הבקשה אינה תקינה" });
+  return updateProduct(req, res, changes, expected_quantity);
 });
 
 // מוצר שנמכר נשאר, כי חשבוניות קיימות מצביעות עליו

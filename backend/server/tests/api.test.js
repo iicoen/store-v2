@@ -223,6 +223,35 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.ok(await login("new@example.com"));
   });
 
+  await t.test("עריכת מוצר: מהירה, ובלי לדרוס מכירות", async () => {
+    const url = `/api/admin/products/${productId}`;
+    const patch = (body, options = {}) => call("PATCH", url, { token: admin, body, ...options });
+    const saved = async () => (await call("GET", "/api/products")).body.find((product) => product.product_id === productId);
+    const original = await saved();
+    const stock = original.quantity_in_stock;
+
+    assert.equal((await patch({ price: 1 }, { token: a })).status, 403);
+    for (const bad of [{}, { price: "" }, { price: -1 }, { price: "x" }, { price: null }, { quantity_in_stock: 1 },
+      { quantity_in_stock: 1.5, expected_quantity: stock }, { quantity_in_stock: -1, expected_quantity: stock }, { product_name: "x" }]) {
+      assert.equal((await patch(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await call("PATCH", "/api/admin/products/999999", { token: admin, body: { price: 1 } })).status, 404);
+
+    assert.equal((await patch({ price: "21.90" })).status, 200);
+    assert.equal((await patch({ quantity_in_stock: String(stock + 4), expected_quantity: stock })).status, 200);
+    assert.deepEqual(await saved(), { ...original, price: "21.90", quantity_in_stock: stock + 4, updated_at: (await saved()).updated_at });
+
+    // המסך עדיין מראה את המלאי הישן
+    assert.equal((await patch({ quantity_in_stock: 100, expected_quantity: stock })).status, 409);
+    const form = { ...original, price: "19.90", expected_quantity: stock };
+    assert.equal((await call("PUT", url, { token: admin, body: { ...form, quantity_in_stock: 100 } })).status, 409);
+    assert.equal((await saved()).price, "21.90");
+    // שינוי מחיר בחלון העריכה לא מחזיר את המלאי הישן
+    assert.equal((await call("PUT", url, { token: admin, body: form })).status, 200);
+    assert.deepEqual([(await saved()).price, (await saved()).quantity_in_stock], ["19.90", stock + 4]);
+    await patch({ quantity_in_stock: stock, expected_quantity: stock + 4 });
+  });
+
   await t.test("עדכון מלאי מקובץ: תצוגה מקדימה ושמירה", async () => {
     const send = (body, options = {}) => call("POST", "/api/admin/products/import", { token: admin, body, ...options });
     const productCount = async () => (await call("GET", "/api/products")).body.length;
@@ -408,6 +437,7 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
       const customer = { first_name: "נגנב", last_name: "נגנב" };
       const attempts = [
         ["PUT", `/api/admin/products/${productId}`, product],
+        ["PATCH", `/api/admin/products/${productId}`, { price: 1 }],
         ["DELETE", `/api/admin/products/${productId}`],
         ["PUT", `/api/admin/customers/${mainCustomer.customer_id}`, customer],
         ["DELETE", `/api/admin/customers/${mainCustomer.customer_id}`],

@@ -148,4 +148,4 @@ async function saveImportPlan(connection, storeId, plan, categories) {
   }
 }
 
-module.exports = { MAX_IMPORT_ROWS, MODES, buildImportPlan, saveImportPlan, parseNumber };
+module.exports = { MAX_IMPORT_ROWS, MAX_PRICE, MODES, buildImportPlan, saveImportPlan, parseNumber, isCount };

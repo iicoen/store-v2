@@ -2,9 +2,6 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import apiUrl from "../config.js";
 import {
-  Card,
-  CardContent,
-  CardActions,
   Button,
   TextField,
   Typography,
@@ -17,6 +14,7 @@ import {
 } from "@mui/material";
 import storeStorage from "../storeStorage";
 import InventoryImport from "./InventoryImport";
+import ProductTable from "./ProductTable";
 
 const ProductManagement = () => {
   const [products, setProducts] = useState([]);
@@ -57,7 +55,8 @@ const ProductManagement = () => {
   };
 
   const handleEditProduct = (product) => {
-    setEditProduct(product);
+    // המלאי שהוצג נשלח עם השמירה, כדי שהשרת לא ידרוס מכירה שהתבצעה בזמן העריכה
+    setEditProduct({ ...product, expected_quantity: product.quantity_in_stock });
     setOpenModal(true);
   };
 
@@ -74,6 +73,19 @@ const ProductManagement = () => {
     } catch (error) {
       console.error("Error updating product", error);
       alert(error.response?.data?.message || "שגיאה בעדכון המוצר");
+    }
+  };
+
+  // עריכה מהירה מהטבלה. הטבלה מציגה את השגיאה ליד השדה
+  const quickSave = async (product, changes) => {
+    try {
+      await axios.patch(`${apiUrl}/api/admin/products/${product.product_id}`, changes, {
+        headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+      });
+      await fetchProducts();
+    } catch (error) {
+      if (error.response?.status === 409) fetchProducts();
+      throw new Error(error.response?.data?.message || "שגיאה בשמירה. נסה שוב.");
     }
   };
 
@@ -153,26 +165,12 @@ const ProductManagement = () => {
         ))}
       </Tabs>
 
-      <Grid container spacing={2} style={{ marginTop: "20px" }}>
-        {filteredProducts.map((product) => (
-          <Grid item xs={12} sm={6} md={4} key={product.product_id}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6">{product.product_name}</Typography>
-                <Typography>מחיר: {product.price} ₪</Typography>
-              </CardContent>
-              <CardActions>
-                <Button
-                  variant="outlined"
-                  onClick={() => handleEditProduct(product)}
-                >
-                  ערוך
-                </Button>
-              </CardActions>
-            </Card>
-          </Grid>
-        ))}
-      </Grid>
+      <ProductTable
+        products={filteredProducts}
+        categories={categories}
+        onEdit={handleEditProduct}
+        onQuickSave={quickSave}
+      />
 
       {/* חלון הוספת מוצר */}
       <Modal open={openAddModal} onClose={() => setOpenAddModal(false)}>
