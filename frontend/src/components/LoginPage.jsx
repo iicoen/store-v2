@@ -1,11 +1,9 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
-
 import { TextField, Button, Box, Typography } from "@mui/material";
 import { useNavigate } from "react-router-dom";
 import storeStorage from "../storeStorage";
 import apiUrl from "../config.js";
-import "../css/LoginPage.css";
+import AuthLayout from "./AuthLayout";
 
 const LoginPage = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -19,29 +17,15 @@ const LoginPage = () => {
 
 
   return (
-    <Box className="login-page-container">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5 }}
-        className="login-box"
-      >
-        <Typography variant="h5" gutterBottom className="login-title">
-          {isLogin ? "התחברות" : "רישום משתמש חדש"}
-        </Typography>
-        {isLogin ? (
-          <LoginForm navigate={navigate} />
-        ) : (
-          <RegisterForm setIsLogin={setIsLogin} />
-        )}
-        <Button onClick={toggleForm} color="primary" variant="text">
-          {isLogin ? "אין לך חשבון? הרשם כאן" : "כבר יש לך חשבון? התחבר"}
-        </Button>
-        <Button onClick={forgotPassword} color="error" variant="text">
-          שכחתי סיסמה
-        </Button>
-      </motion.div>
-    </Box>
+    <AuthLayout title={isLogin ? "כניסה" : "הרשמה"}>
+      {isLogin ? <LoginForm navigate={navigate} /> : <RegisterForm setIsLogin={setIsLogin} />}
+      <div className="auth-links">
+        <button type="button" className="link" onClick={toggleForm}>
+          {isLogin ? "אין לך חשבון? להרשמה" : "כבר יש לך חשבון? לכניסה"}
+        </button>
+        <button type="button" className="link" onClick={forgotPassword}>שכחתי סיסמה</button>
+      </div>
+    </AuthLayout>
   );
 };
 
@@ -85,6 +69,7 @@ const LoginForm = ({ navigate }) => {
         fullWidth
         margin="normal"
         required
+        autoComplete="username"
         value={identifier}
         onChange={(e) => setIdentifier(e.target.value)}
       />
@@ -95,12 +80,11 @@ const LoginForm = ({ navigate }) => {
         fullWidth
         margin="normal"
         required
+        autoComplete="current-password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
       />
-      <Button variant="contained" color="primary" fullWidth type="submit">
-        התחבר
-      </Button>
+      <button type="submit" className="btn btn-main wide">כניסה</button>
       {error && (
         <Typography color="error" mt={2}>
           {error}
@@ -186,12 +170,10 @@ const RegisterForm = ({ setIsLogin }) => {
       <TextField label="טלפון" name="phone" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
       <TextField label="אימייל" name="email" type="email" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
       <TextField label="כתובת למשלוח מוצרים" name="shipping_address" variant="outlined" fullWidth margin="normal" onChange={handleChange} />
-      <TextField label="בחר סיסמה" name="password" type="password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
-      <TextField label="אמת סיסמה" name="confirm_password" type="password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
+      <TextField label="בחר סיסמה" name="password" type="password" autoComplete="new-password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
+      <TextField label="אמת סיסמה" name="confirm_password" type="password" autoComplete="new-password" variant="outlined" fullWidth margin="normal" required onChange={handleChange} />
 
-      <Button variant="contained" color="primary" fullWidth type="submit">
-        הירשם
-      </Button>
+      <button type="submit" className="btn btn-main wide">הרשמה</button>
 
       {message && (
         <Typography variant="body1" color={getColor(messageType)} mt={2}>
@@ -207,17 +189,7 @@ const RegisterForm = ({ setIsLogin }) => {
   );
 };
 
-const getColor = (type) => {
-  switch (type) {
-    case "success":
-      return "green";
-    case "warning":
-      return "orange";
-    case "error":
-      return "red";
-    default:
-      return "black";
-  }
-};
+// צבעי ההודעות לפי העיצוב של החנות
+const getColor = (type) => ({ success: "success.main", error: "error" }[type] || "text.primary");
 
 export default LoginPage;

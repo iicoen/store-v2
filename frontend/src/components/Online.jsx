@@ -1,15 +1,11 @@
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import {
-  Button,
-  TextField,
-  Typography,
-  Box,
-} from "@mui/material";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import "../css/Online.css";
 import apiUrl from "../config.js";
+import Cart, { cartTotal } from "./Cart";
 import MessagePopup from "./MessagePopup";
+import ProductList, { ProductListSkeleton } from "./ProductList";
+import SiteHeader from "./SiteHeader";
+import { formatPrice } from "../format";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
 import storeStorage from "../storeStorage";
 
@@ -18,20 +14,19 @@ const Online = () => {
   const [products, setProducts] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null); // null = כל המוצרים
   const [loadError, setLoadError] = useState("");
-  const [quantities, setQuantities] = useState({});
   const navigate = useNavigate();
   const [userName, setUserName] = useState(null);
   const [canManage, setCanManage] = useState(false);
   const [message, setMessage] = useState("");
   const token = storeStorage.getItem("token");
   const [categories, setCategories] = useState([]);
-  // state לניהול מצב טעינה
-  const [isLoading, setIsLoading] = useState(false);
-
-
+  const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState(""); // ניהול מונח החיפוש
+  const cartQueue = useRef(Promise.resolve()); // שינויי הסל נשלחים אחד אחרי השני
+  const waitingChanges = useRef(0);
+  const messageTimer = useRef(null);
   // קריאה ל-Hook
-  useTokenExpirationWatcher(); 
+  useTokenExpirationWatcher();
 
   // החיפוש והקטגוריה פועלים יחד על רשימת המוצרים המלאה
   const visibleProducts = products.filter(
@@ -65,7 +60,6 @@ const Online = () => {
 
   useEffect(() => {
     const fetchProducts = async () => {
-      setIsLoading(true); // התחלת טעינה
       try {
         const response = await fetch(`${apiUrl}/api/products`);
         if (!response.ok) throw response;
@@ -108,42 +102,36 @@ const Online = () => {
     }
   };
 
-  const handleQuantityChange = async (e, productId) => {
-    const quantity = Math.max(1, parseInt(e.target.value, 10) || 1);
-    setQuantities((prev) => ({ ...prev, [productId]: quantity }));
-  };
-  const handleQuantityChange2 = (productId, newQuantity) => {
-    setCart((prevCart) =>
-      prevCart.map((item) =>
-        item.product_id === productId
-          ? { ...item, quantity: newQuantity }
-          : item
-      )
-    );
+  const setLocalQuantity = (productId, quantity) => {
+    setCart((current) => current.map((item) => (item.product_id === productId ? { ...item, quantity } : item)));
   };
 
-  const addToCart = async (product) => {
-    const quantity = quantities[product.product_id] || 1; 
-    try {
-      const res = await fetch(`${apiUrl}/updateCart`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          product_id: product.product_id,
-          quantity: quantity,
-        }),
-      });
-
-      if (!res.ok) throw res;
-    } catch (err) {
-      await handleResponseError(err);
-    }
-
-    fetchCart(); // טוען מחדש את העגלה לאחר עדכון
+  // הסל נטען מחדש רק אחרי השינוי האחרון, כדי שלחיצות מהירות לא יידרסו בכמות ישנה
+  const changeCart = (path, method, body) => {
+    waitingChanges.current += 1;
+    cartQueue.current = cartQueue.current.then(async () => {
+      try {
+        const res = await fetch(`${apiUrl}${path}`, {
+          method,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          ...(body && { body: JSON.stringify(body) }),
+        });
+        if (!res.ok) throw res;
+      } catch (err) {
+        await handleResponseError(err);
+      }
+      waitingChanges.current -= 1;
+      if (waitingChanges.current === 0) await fetchCart();
+    });
   };
+
+  const addToCart = (product) => changeCart("/updateCart", "POST", { product_id: product.product_id, quantity: 1 });
+  const updateCartItem = (productId, quantity) => {
+    setLocalQuantity(productId, quantity);
+    changeCart("/api/updateCartItem", "PUT", { product_id: productId, quantity });
+  };
+  const removeCartItem = (productId) => changeCart(`/api/removeCartItem?productId=${productId}`, "DELETE");
+  const clearCart = () => changeCart("/api/clearCart", "DELETE");
 
   const errorMessages = {
     OUT_OF_STOCK: "המוצר כבר לא קיים במלאי",
@@ -151,8 +139,9 @@ const Online = () => {
   };
 
   const showMessage = (text) => {
+    clearTimeout(messageTimer.current);
     setMessage(text);
-    setTimeout(() => setMessage(""), 3000);
+    messageTimer.current = setTimeout(() => setMessage(""), 3000);
   };
 
   const handleResponseError = async (err) => {
@@ -170,61 +159,6 @@ const Online = () => {
     showMessage(errorMessages[code] || "שגיאה בלתי צפויה.");
   };
 
-  // פונקציה לעדכון כמות מוצר בעגלה
-  const updateCartItem = async (productId, newQuantity) => {
-    try {
-      const res = await fetch(`${apiUrl}/api/updateCartItem`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          product_id: productId,
-          quantity: Number(newQuantity),
-        }),
-      });
-      if (!res.ok) throw res;
-    } catch (err) {
-      await handleResponseError(err);
-    }
-    fetchCart();
-  };
-
-  const clearCart = async () => {
-    try {
-      const res = await fetch(`${apiUrl}/api/clearCart`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw res;
-      setCart([]); // מרוקן את הסל מקומית
-    } catch (err) {
-      console.error("Error clearing cart:", err);
-      showMessage("שגיאה בעת מחיקת הסל.");
-    }
-  };
-
-  // פונקציה למחיקת מוצר מהעגלה
-  const removeCartItem = async (productId) => {
-    try {
-      const res = await fetch(`${apiUrl}/api/removeCartItem?productId=${productId}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw res;
-    } catch (err) {
-      await handleResponseError(err);
-    }
-    fetchCart();
-  };
-
-  const calculateTotal = () => {
-    return cart
-      .reduce((total, item) => total + item.price * item.quantity, 0)
-      .toFixed(2);
-  };
-
   // מעבר למצב מנהל. בדפדפן חדש השרת שולח קישור למייל, והכניסה תושלם ממנו
   const enterAdminMode = async () => {
     try {
@@ -235,207 +169,78 @@ const Online = () => {
       });
       const data = await res.json();
       if (!data.token) {
+        clearTimeout(messageTimer.current);
         setMessage(data.message || "שגיאה במעבר למצב מנהל");
         return;
       }
       storeStorage.setItem("adminToken", data.token);
       navigate("/adminPanel");
     } catch {
-      setMessage("שגיאה במעבר למצב מנהל. נסה שוב.");
+      showMessage("שגיאה במעבר למצב מנהל. נסה שוב.");
     }
   };
 
-  // פונקציה לביצוע הזמנה
-  const handleOrderSubmit = () => {
-    navigate("/orderPage");
+  const signOut = () => {
+    storeStorage.removeItem("token");
+    storeStorage.removeItem("adminToken");
+    navigate("/login");
   };
+
+  const search = (
+    <input
+      type="search"
+      className="text-input"
+      aria-label="חיפוש מוצר"
+      placeholder="חיפוש מוצר"
+      value={searchTerm}
+      onChange={(event) => setSearchTerm(event.target.value)}
+    />
+  );
+  const quantityInCart = (productId) => Number(cart.find((item) => item.product_id === productId)?.quantity || 0);
+  const tabs = [{ category_id: null, category_name: "כל המוצרים" }, ...categories];
+
   return (
-    <div className="shopping-page">
-      <div className="header">
-      <Typography variant="h4" className="page-title">
-        ברוכים הבאים לחנות שלנו!
-      </Typography>
-      <div>
-        <h4>ברוך הבא {userName}</h4>
-      </div>
-      {canManage && (
-        <Button variant="contained" onClick={enterAdminMode} sx={{ marginInlineEnd: 1 }}>
-          מעבר למצב מנהל
-        </Button>
-      )}
-      <Button
-        variant="contained"
-        color="secondary"
-        onClick={() => {
-          storeStorage.removeItem("token");
-          storeStorage.removeItem("adminToken");
-          navigate("/login");
-        }}
-      >
-        יציאה
-      </Button>
-      </div>
+    <>
+      <SiteHeader search={search} homeLink="/online">
+        {userName && <span>שלום {userName}</span>}
+        {canManage && <button type="button" className="link" onClick={enterAdminMode}>מעבר למצב מנהל</button>}
+        <button type="button" className="link" onClick={() => navigate("/previousInvoices")}>ההזמנות שלי</button>
+        <button type="button" className="link" onClick={signOut}>יציאה</button>
+        {cart.length > 0 && <a className="link to-cart" href="#cart">לסל, {formatPrice(cartTotal(cart))}</a>}
+      </SiteHeader>
+      <MessagePopup message={message} />
 
-      <div className="shopping-page-container">
-      <div className="main-content">
-      <div className="categories-list">
-  <Button
-    variant="outlined"
-    color="primary"
-    onClick={() => setSelectedCategory(null)}
-  >
-    כל המוצרים
-  </Button>
-  {categories.map((category) => (
-    <Button
-      key={category.category_id}
-      variant="outlined"
-      color="secondary"
-      onClick={() => setSelectedCategory(category.category_id)}
-    >
-      {category.category_name}
-    </Button>
-  ))}
-</div>
-
-<div className="search-container">
-  <TextField
-    label="חיפוש מוצרים"
-    variant="outlined"
-    value={searchTerm}
-    onChange={(e) => setSearchTerm(e.target.value)}
-    className="search-input"
-  />
-  {searchTerm && (
-    <Button
-      variant="text"
-      color="secondary"
-      onClick={() => setSearchTerm("")}
-      className="clear-search-button"
-    >
-      X
-    </Button>
-  )}
-</div>
-
-      <div className="products-list">
-      {loadError && <p>{loadError}</p>}
-      {!isLoading && !loadError && visibleProducts.length === 0 && <p>לא נמצאו מוצרים.</p>}
-      {isLoading ? (
-            <p>טוען נתונים...</p> // חיווי למשתמש
-        ) : (
-     
-        visibleProducts.map((product) => (
-          <motion.div
-            className="product-card"
-            key={product.product_id}
-            whileHover={{ scale: 1.05 }}
-            transition={{ type: "spring", stiffness: 300 }}
-          >
-            {product.image_url && (
-              <img className="product-image" src={product.image_url} alt={product.product_name} loading="lazy" />
-            )}
-            <Typography variant="h6">{product.product_name}</Typography>
-            <Typography variant="body2">{product.description}</Typography>
-            <Typography variant="body1">₪{product.price}</Typography>
-            <TextField
-              type="number"
-              defaultValue={1}
-              className="quantity-input"
-              label="כמות"
-              onChange={(e) => {
-                handleQuantityChange(e, product.product_id);
-              }}
-              inputProps={{
-                min: 1, // הגדרת מינימום
-              }}
-            />
-            <Button
-              variant="contained"
-              color="primary"
-              disabled={product.quantity_in_stock < 1}
-              onClick={() => {
-                addToCart(product);
-              }}
-            >
-              {product.quantity_in_stock < 1 ? "אזל מהמלאי" : "הוסף לסל"}
-            </Button>
-          </motion.div>
-        ))
-       
-      )}
-      </div>
-
-      <div className="shopping-page">
-        <MessagePopup message={message} />
-        {/* שאר התוכן */}
-      </div>
-      </div>
-      
-      <Box className="cart-section">
-
-      <Button
-        variant="outlined"
-        color="primary"
-        onClick={() => navigate("/previousInvoices")}
-        className="view-orders-button"
-      >
-        הזמנות קודמות
-      </Button>
-
-        <Typography variant="h5">סל הקניות</Typography>
-        <Button
-        className="buttonDeleteCart"
-  variant="outlined"
-  color="secondary"
-  onClick={clearCart}
->
-  מחק את כל הסל
-</Button>
-
-        {cart.map((item) => (
-          <div key={item.product_id}>
-            <Typography>
-              {item.product_name} - ({item.quantity} יחי') ₪
-              {(item.price * item.quantity).toFixed(2)}
-            </Typography>
-            <TextField
-              type="number"
-              value={item.quantity}
-              label="עדכן כמות"
-              // onChange={(e) => updateCartItem(item.product_id, e.target.value)}
-              onChange={(e) =>
-                handleQuantityChange2(item.product_id, e.target.value)
-              }
-              inputProps={{
-                min: 1, // הגדרת מינימום
-              }}
-              onBlur={(e) => updateCartItem(item.product_id, e.target.value)}
-            />
-            <Button
-              variant="outlined"
-              color="secondary"
-              onClick={() => removeCartItem(item.product_id)}
-          
-            >
-              מחק
-            </Button>
+      <div className="shop">
+        <main className="shop-main">
+          <h1 className="page-heading">{tabs.find((tab) => tab.category_id === selectedCategory)?.category_name}</h1>
+          <div className="chips">
+            {tabs.map(({ category_id: id, category_name: name }) => (
+              <button
+                type="button"
+                className="chip"
+                key={id ?? "all"}
+                aria-pressed={selectedCategory === id}
+                onClick={() => setSelectedCategory(id)}
+              >
+                {name}
+              </button>
+            ))}
           </div>
-        ))}
-        <Typography variant="h6">סה"כ: ₪{calculateTotal()}</Typography>
-        <Button
-          variant="contained"
-          color="secondary"
-          onClick={handleOrderSubmit}
-          disabled={cart.length === 0}
-        >
-          בצע הזמנה
-        </Button>
-      </Box>
-
+          {isLoading && <ProductListSkeleton />}
+          {loadError && <p className="error">{loadError}</p>}
+          {!isLoading && !loadError && visibleProducts.length === 0 && <p>לא נמצאו מוצרים.</p>}
+          <ProductList products={visibleProducts} quantityInCart={quantityInCart} onAdd={addToCart} />
+        </main>
+        <Cart
+          items={cart}
+          onType={setLocalQuantity}
+          onSave={updateCartItem}
+          onRemove={removeCartItem}
+          onClear={clearCart}
+          onOrder={() => navigate("/orderPage")}
+        />
       </div>
-
-    </div>
+    </>
   );
 };
 

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl from "../config.js";
+import AuthLayout from "./AuthLayout";
 
 const getErrorMessage = (error) => {
   const message = error.response?.data?.message;
@@ -64,58 +65,43 @@ const ResetPassword = () => {
     }
   };
 
+  const isLocked = isSubmitting || isSuccess;
+
   return (
-    <div style={{ textAlign: "center", direction: "rtl" }}>
-      <h1>איפוס סיסמה</h1>
+    <AuthLayout title="איפוס סיסמה">
       <form onSubmit={handleResetPassword}>
-        <input
-          type="password"
-          placeholder="סיסמה חדשה"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={isSubmitting || isSuccess}
-          style={{
-            padding: "10px",
-            fontSize: "16px",
-            margin: "10px 0",
-            borderRadius: "5px",
-            border: "1px solid #ccc",
-          }}
-        />
-        <br />
-        <input
-          type="password"
-          placeholder="אשר סיסמה חדשה"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          disabled={isSubmitting || isSuccess}
-          style={{
-            padding: "10px",
-            fontSize: "16px",
-            margin: "10px 0",
-            borderRadius: "5px",
-            border: "1px solid #ccc",
-          }}
-        />
-        <br />
-        <button
-          type="submit"
-          disabled={isSubmitting || isSuccess}
-          style={{
-            padding: "10px 20px",
-            backgroundColor: "#007bff",
-            color: "white",
-            border: "none",
-            borderRadius: "5px",
-            cursor: isSubmitting || isSuccess ? "not-allowed" : "pointer",
-            opacity: isSubmitting || isSuccess ? 0.6 : 1,
-          }}
-        >
-          {isSuccess ? "הסיסמה עודכנה" : isSubmitting ? "מאפס סיסמה..." : "אפס סיסמה"}
-        </button>
+        <label className="field">
+          סיסמה חדשה
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            className="text-input"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={isLocked}
+          />
+        </label>
+        <label className="field">
+          אישור הסיסמה החדשה
+          <input
+            type="password"
+            required
+            autoComplete="new-password"
+            className="text-input"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            disabled={isLocked}
+          />
+        </label>
+        <div className="section">
+          <button type="submit" className="btn btn-main wide" disabled={isLocked}>
+            {isSuccess ? "הסיסמה עודכנה" : isSubmitting ? "מאפס סיסמה..." : "איפוס הסיסמה"}
+          </button>
+        </div>
       </form>
-      {message && <p style={{ marginTop: "10px", color: isSuccess ? "green" : "red" }}>{message}</p>}
-    </div>
+      {message && <p className={isSuccess ? "success" : "error"} role="status">{message}</p>}
+    </AuthLayout>
   );
 };
 

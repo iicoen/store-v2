@@ -1,18 +1,29 @@
 import React, { useEffect, useState } from "react";
-import "../css/OrderPage.css";
+import { Link, useNavigate } from "react-router-dom";
 import apiUrl from "../config.js";
-
-import { useNavigate } from "react-router-dom";
+import SiteHeader from "./SiteHeader";
+import { cartTotal } from "./Cart";
+import { formatPrice } from "../format";
 import useTokenExpirationWatcher from "../hooks/useTokenExpirationWatcher";
 import storeStorage from "../storeStorage";
 
+const PAYMENT_METHODS = [
+  ["paypal", "PayPal (הדגמה)"],
+  ["card", "כרטיס אשראי (הדגמה)"],
+];
+const CARD_FIELDS = [
+  { name: "creditCardNumber", label: "מספר כרטיס אשראי", maxLength: 16, placeholder: "1234123412341234" },
+  { name: "expiryDate", label: "תוקף (MM/YY)", maxLength: 5, placeholder: "MM/YY" },
+  { name: "cardOwnerId", label: "מספר זהות של בעל הכרטיס", maxLength: 9, placeholder: "123456789" },
+];
+
 export default function OrderPage() {
   const [paymentMethod, setPaymentMethod] = useState("paypal");
+  const [card, setCard] = useState({ creditCardNumber: "", expiryDate: "", cardOwnerId: "" });
   const [isProcessing, setIsProcessing] = useState(false);
-  const [cartItems, setCartItems] = useState([]);
-  const [creditCardNumber, setCreditCardNumber] = useState("");
-  const [expiryDate, setExpiryDate] = useState("");
-  const [cardOwnerId, setCardOwnerId] = useState("");
+  const [cartItems, setCartItems] = useState(null); // null = עוד לא נטען
+  const [error, setError] = useState("");
+  const [confirmation, setConfirmation] = useState(""); // הודעת השרת אחרי שההזמנה נשמרה
 
   const navigate = useNavigate();
   const token = storeStorage.getItem("token");
@@ -23,21 +34,24 @@ export default function OrderPage() {
     if (!token) {
       navigate("/login");
     }
-  });
+  }, [token, navigate]);
 
   // סיכום ההזמנה, כדי שהלקוח יראה מה הוא מזמין לפני האישור
   useEffect(() => {
     if (!token) return;
     fetch(`${apiUrl}/api/cart`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((response) => response.json())
+      .then((response) => (response.ok ? response.json() : Promise.reject(response)))
       .then((data) => setCartItems(data.cartItems || []))
-      .catch((error) => console.error("Error loading cart:", error));
+      .catch((err) => {
+        console.error("Error loading cart:", err);
+        setError("שגיאה בטעינת הסל. רענן את הדף ונסה שוב.");
+      });
   }, [token]);
 
-  const total = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  const handleOrder = async () => {
+  const handleOrder = async (event) => {
+    event.preventDefault();
     setIsProcessing(true);
+    setError("");
 
     try {
       // בדיקת פרטי הכרטיס נעשית בשרת, כדי שהכללים יהיו כתובים במקום אחד
@@ -48,11 +62,11 @@ export default function OrderPage() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ creditCardNumber, expiryDate, cardOwnerId }),
+          body: JSON.stringify(card),
         });
         const validationResult = await paymentResponse.json();
         if (!validationResult.success) {
-          alert(validationResult.message || "פרטי התשלום אינם תקינים");
+          setError(validationResult.message || "פרטי התשלום אינם תקינים");
           return;
         }
       }
@@ -63,92 +77,97 @@ export default function OrderPage() {
       });
       const result = await response.json();
       if (result.success) {
-        alert(result.message);
-        navigate("/online");
+        setConfirmation(result.message);
       } else {
-        alert(result.message || "שגיאה בביצוע ההזמנה");
+        setError(result.message || "שגיאה בביצוע ההזמנה");
       }
-    } catch (error) {
-      console.error("Error processing order:", error);
-      alert("שגיאה בביצוע ההזמנה");
+    } catch (err) {
+      console.error("Error processing order:", err);
+      setError("שגיאה בביצוע ההזמנה");
     } finally {
       setIsProcessing(false);
     }
   };
 
+  const header = (
+    <SiteHeader homeLink="/online">
+      <Link className="link" to="/online">חזרה לחנות</Link>
+    </SiteHeader>
+  );
+
+  if (confirmation) {
+    return (
+      <>
+        {header}
+        <main className="narrow">
+          <h1 className="page-heading">תודה על ההזמנה</h1>
+          <p role="status">{confirmation}</p>
+          <Link className="btn btn-main" to="/previousInvoices">להזמנות שלי</Link>
+        </main>
+      </>
+    );
+  }
+
   return (
-    <div className="order-page">
-      <h2>ביצוע הזמנה</h2>
-      {cartItems.length > 0 && (
-        <div className="order-summary">
-          {cartItems.map((item) => (
-            <div key={item.product_id}>
-              {item.product_name} - {item.quantity} יח', ₪{(item.price * item.quantity).toFixed(2)}
+    <>
+      {header}
+      <main className="narrow">
+        <h1 className="page-heading">ביצוע הזמנה</h1>
+        {cartItems?.length === 0 && <p>הסל ריק. אפשר לחזור לחנות ולהוסיף מוצרים.</p>}
+        {cartItems?.length > 0 && (
+          <form onSubmit={handleOrder}>
+            {cartItems.map((item) => (
+              <div className="row" key={item.product_id}>
+                <span>{item.product_name}, {item.quantity} יח'</span>
+                <span>{formatPrice(item.price * item.quantity)}</span>
+              </div>
+            ))}
+            <div className="row row-total">
+              <span>סה"כ לתשלום</span>
+              <span>{formatPrice(cartTotal(cartItems))}</span>
             </div>
-          ))}
-          <strong>סה"כ לתשלום: ₪{total.toFixed(2)}</strong>
-        </div>
-      )}
-      <p className="payment-note">
-        תשלום הדגמה: לא מתבצע חיוב. אל תזינו פרטי כרטיס אמיתיים.
-      </p>
-      <div>
-        <label>
-          <input
-            type="radio"
-            value="card"
-            checked={paymentMethod === "card"}
-            onChange={() => setPaymentMethod("card")}
-          />
-          כרטיס אשראי (הדגמה)
-        </label>
-        <label>
-          <input
-            type="radio"
-            value="paypal"
-            checked={paymentMethod === "paypal"}
-            onChange={() => setPaymentMethod("paypal")}
-          />
-          PayPal (הדגמה)
-        </label>
-      </div>
-      <div>
-        {paymentMethod === "card" && (
-          <div className="credit-card-form">
-            <h3>פרטי כרטיס אשראי</h3>
-            <label>
-              מספר כרטיס אשראי:
-              <input
-                type="text"
-                maxLength="16"
-                placeholder="1234123412341234"
-                onChange={(e) => setCreditCardNumber(e.target.value)}
-              />
-            </label>
-            <label>
-              תוקף (MM/YY):
-              <input
-                type="text"
-                maxLength="5"
-                placeholder="MM/YY"
-                onChange={(e) => setExpiryDate(e.target.value)}
-              />
-            </label>
-            <label>
-              מספר זהות בעל הכרטיס:
-              <input
-                type="text"
-                maxLength="9"
-                placeholder="123456789"
-                onChange={(e) => setCardOwnerId(e.target.value)}
-              />
-            </label>
-          </div>
+
+            <fieldset className="choices">
+              <legend>אמצעי תשלום</legend>
+              {PAYMENT_METHODS.map(([value, label]) => (
+                <label className="choice" key={value}>
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value={value}
+                    checked={paymentMethod === value}
+                    onChange={() => setPaymentMethod(value)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <p className="note">תשלום הדגמה: לא מתבצע חיוב. אל תזינו פרטי כרטיס אמיתיים.</p>
+
+            {paymentMethod === "card" && (
+              <div className="section">
+                {CARD_FIELDS.map(({ name, label, ...input }) => (
+                  <label className="field" key={name}>
+                    {label}
+                    <input
+                      className="text-input"
+                      autoComplete="off"
+                      value={card[name]}
+                      onChange={(event) => setCard((current) => ({ ...current, [name]: event.target.value }))}
+                      {...input}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-main wide" disabled={isProcessing}>
+              {isProcessing ? "מעבד..." : "אישור ההזמנה"}
+            </button>
+          </form>
         )}
-      </div>
-      <button onClick={handleOrder} disabled={isProcessing}>
-        {isProcessing ? "מעבד..." : "בצע הזמנה"}
-      </button>
-    </div>
+        {error && <p className="error" role="alert">{error}</p>}
+      </main>
+    </>
   );
 }

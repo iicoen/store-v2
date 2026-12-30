@@ -10,10 +10,11 @@ const { default: storeStorage } = require('./storeStorage');
 afterEach(() => jest.restoreAllMocks());
 
 test('דף הבית מציג כותרת וכפתור התחלת קנייה', async () => {
-  const get = jest.spyOn(axios.default ?? axios, 'get').mockResolvedValue({ data: {} });
+  const get = jest.spyOn(axios.default ?? axios, 'get').mockResolvedValue({ data: { slug: 'shop-a', store_name: 'חנות הבדיקה' } });
   render(<App />);
-  expect(screen.getByText('ברוכים הבאים לחווית קניות חדשה')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'התחילו לקנות עכשיו' })).toBeInTheDocument();
+  expect(await screen.findByText('ברוכים הבאים לחנות הבדיקה')).toBeInTheDocument();
+  expect(document.title).toBe('חנות הבדיקה');
+  expect(screen.getByRole('link', { name: 'התחילו לקנות' })).toHaveAttribute('href', '/shop-a/login');
   expect(get).toHaveBeenCalledWith(apiUrl);
   expect(apiUrl).toMatch(/\/stores\/shop-a$/);
 });

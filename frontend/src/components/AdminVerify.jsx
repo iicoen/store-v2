@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
-import { Box, Button, Typography } from "@mui/material";
 import apiUrl from "../config.js";
+import AuthLayout from "./AuthLayout";
 import storeStorage from "../storeStorage";
 
 // הדף שנפתח מהקישור במייל. הכניסה בלחיצה, כדי שתוכנה שסורקת קישורים לא תנצל אותו
@@ -27,22 +27,13 @@ const AdminVerify = () => {
   };
 
   return (
-    <Box sx={{ textAlign: "center", padding: "40px 20px" }}>
-      <Typography variant="h5" gutterBottom>
-        אישור כניסת מנהל
-      </Typography>
-      <Typography sx={{ marginBottom: "20px" }}>
-        אחרי האישור, הדפדפן הזה יזוהה למשך 30 יום ולא תצטרך קישור נוסף.
-      </Typography>
-      <Button variant="contained" onClick={confirmLogin} disabled={isLoading}>
+    <AuthLayout title="אישור כניסת מנהל">
+      <p>אחרי האישור, הדפדפן הזה יזוהה למשך 30 יום ולא תצטרך קישור נוסף.</p>
+      <button type="button" className="btn btn-main wide" onClick={confirmLogin} disabled={isLoading}>
         כניסה לממשק הניהול
-      </Button>
-      {error && (
-        <Typography color="error" sx={{ marginTop: "20px" }}>
-          {error}
-        </Typography>
-      )}
-    </Box>
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </AuthLayout>
   );
 };
 

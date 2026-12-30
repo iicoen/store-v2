@@ -3,10 +3,3 @@
 // expect(element).toHaveTextContent(/react/i)
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
-
-// הדפדפן המדומה של הבדיקות לא כולל IntersectionObserver, ו-framer-motion צריך אותו
-global.IntersectionObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};

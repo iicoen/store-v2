@@ -1,13 +1,15 @@
 import React, { useState } from "react";
 import axios from "axios";
 import apiUrl from "../config.js";
+import AuthLayout from "./AuthLayout";
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
 
-  const handleForgotPassword = async () => {
+  const handleForgotPassword = async (event) => {
+    event.preventDefault();
     try {
       const response = await axios.post(`${apiUrl}/api/forgot-password`, { email });
 
@@ -21,37 +23,25 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div style={{ textAlign: "center", direction: "rtl" }}>
-      <h2>שכחת סיסמה</h2>
-      <input
-        type="email"
-        placeholder="הכנס את כתובת האימייל שלך"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        style={{
-          padding: "10px",
-          fontSize: "16px",
-          margin: "10px 0",
-          borderRadius: "5px",
-          border: "1px solid #ccc",
-        }}
-      />
-      <br />
-      <button
-        onClick={handleForgotPassword}
-        style={{
-          padding: "10px 20px",
-          backgroundColor: "#007bff",
-          color: "white",
-          border: "none",
-          borderRadius: "5px",
-          cursor: "pointer",
-        }}
-      >
-        שלח קישור לאיפוס סיסמה
-      </button>
-      {message && <p style={{ marginTop: "10px", color: isError ? "red" : "green" }}>{message}</p>}
-    </div>
+    <AuthLayout title="שכחת סיסמה?">
+      <form onSubmit={handleForgotPassword}>
+        <label className="field">
+          כתובת המייל שלך
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            className="text-input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <div className="section">
+          <button type="submit" className="btn btn-main wide">שליחת קישור לאיפוס הסיסמה</button>
+        </div>
+      </form>
+      {message && <p className={isError ? "error" : "success"} role="status">{message}</p>}
+    </AuthLayout>
   );
 };
 
