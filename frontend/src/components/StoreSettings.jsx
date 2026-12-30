@@ -8,7 +8,8 @@ import { useStore } from "../storeContext";
 
 const authHeaders = () => ({ headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` } });
 
-const StoreSettings = () => {
+// twoStepLogin הוא הגדרה של המנהל שמחובר עכשיו, ולא של החנות
+const StoreSettings = ({ twoStepLogin, onTwoStepChange }) => {
   const { updateStore } = useStore();
   const [settings, setSettings] = useState(null);
   const [code, setCode] = useState("");
@@ -33,6 +34,17 @@ const StoreSettings = () => {
       setSettings(data);
       updateStore({ demo_notice: data.demoNotice, is_locked: data.isLocked });
       setMessage({ text: successText, isError: false });
+    } catch (error) {
+      setMessage({ text: error.response?.data?.message || "ההגדרה לא נשמרה. נסה שוב.", isError: true });
+    }
+    setIsSaving(false);
+  };
+
+  const changeTwoStep = async (enabled) => {
+    setIsSaving(true);
+    try {
+      await onTwoStepChange(enabled);
+      setMessage({ text: enabled ? "בכל דפדפן חדש יישלח אליך קישור במייל" : "האימות הדו-שלבי כבוי", isError: false });
     } catch (error) {
       setMessage({ text: error.response?.data?.message || "ההגדרה לא נשמרה. נסה שוב.", isError: true });
     }
@@ -100,6 +112,12 @@ const StoreSettings = () => {
       <Typography variant="body2" color="text.secondary">
         כשהשורה מוצגת, גם החשבוניות מסומנות כהדגמה. מומלץ להשאיר אותה כל עוד לא מוכרים באמת.
       </Typography>
+
+      <Typography variant="h6" component="h3" sx={{ marginTop: 4 }}>הכניסה שלי לניהול</Typography>
+      <FormControlLabel
+        control={<Switch checked={twoStepLogin} disabled={isSaving} onChange={(event) => changeTwoStep(event.target.checked)} />}
+        label="אימות דו-שלבי: קישור במייל בכל דפדפן חדש"
+      />
 
       <Typography role="status" color={message.isError ? "error" : "success.main"} sx={{ marginTop: 3, minHeight: 24 }}>
         {message.text}

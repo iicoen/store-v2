@@ -1,4 +1,9 @@
 import React, { useState, useEffect } from "react";
+import { NavLink, useNavigate, useParams } from "react-router-dom";
+import axios from "axios";
+import { Button, Dialog, DialogActions, DialogTitle, Drawer } from "@mui/material";
+import AdminIcon from "./AdminIcon";
+import AdminToday from "./AdminToday";
 import ProductManagement from "./ProductManagement";
 import CustomerManagement from "./CustomerManagement";
 import OrderManagement from "./OrderManagement";
@@ -6,18 +11,40 @@ import Reports from "./Reports";
 import CategoryManagement from "./CategoryManagement";
 import StoreDesign from "./StoreDesign";
 import StoreSettings from "./StoreSettings";
-import { Box, Button, ButtonGroup, Dialog, DialogActions, DialogTitle, FormControlLabel, Paper, Switch, Typography } from "@mui/material";
-import { useNavigate } from "react-router-dom";
+import NotFound from "./NotFound";
 import apiUrl from '../config.js';
-import axios from "axios";
 import storeStorage, { keyOf } from "../storeStorage";
 import { saveStoreCode } from "../storeAccess";
+import { useStore } from "../storeContext";
+import "../css/admin.css";
+
+// path: הכתובת של המסך, למשל /adminPanel/orders. כך כפתור "אחורה" ורענון נשארים במסך הנכון
+const SECTIONS = [
+  { path: "", label: "היום", icon: "today" },
+  { path: "orders", label: "הזמנות", icon: "orders" },
+  { path: "products", label: "מוצרים", icon: "products" },
+  { path: "categories", label: "קטגוריות", icon: "categories" },
+  { path: "customers", label: "לקוחות", icon: "customers" },
+  { path: "reports", label: "דוחות", icon: "reports" },
+  { path: "design", label: "עיצוב החנות", icon: "design" },
+  { path: "settings", label: "הגדרות", icon: "settings" },
+];
+const ON_PHONE = 3; // כמה מסכים מופיעים בתפריט התחתון בטלפון. השאר תחת "עוד"
+
+const SectionLink = ({ path, label, icon, onClick }) => (
+  <NavLink className="admin-link" to={path ? `/adminPanel/${path}` : "/adminPanel"} end onClick={onClick}>
+    <AdminIcon name={icon} />
+    {label}
+  </NavLink>
+);
 
 const AdminPanel = () => {
-  const [selectedSection, setSelectedSection] = useState("products");
+  const { section = "" } = useParams();
+  const { store_name } = useStore();
   const [admin, setAdmin] = useState(null); // null = עוד לא אומת
   const [designDraft, setDesignDraft] = useState(null); // עיצוב שעוד לא נשמר
   const [isLeaving, setIsLeaving] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const navigate = useNavigate();
 
   // סגירת הדפדפן כשיש עיצוב שלא נשמר מציגה אזהרה
@@ -61,25 +88,29 @@ const AdminPanel = () => {
     return () => window.removeEventListener("storage", handleStorageChange);
   }, [navigate]);
 
+  // בכל מעבר מסך מתחילים מלמעלה
+  useEffect(() => {
+    window.scrollTo(0, 0); // בלי להחזיר את הערך: בדפדפן חדש הוא Promise, ו-React מצפה כאן לפונקציה
+  }, [section]);
+
   // יציאה ממצב מנהל בלבד. המשתמש נשאר מחובר לחנות
   const leaveAdminMode = () => {
     storeStorage.removeItem("adminToken");
     navigate("/online");
   };
+  const askToLeave = () => (designDraft ? setIsLeaving(true) : leaveAdminMode());
 
   const changeTwoStep = async (enabled) => {
-    try {
-      await axios.put(`${apiUrl}/api/admin/two-step`, { enabled }, {
-        headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
-      });
-      setAdmin((current) => ({ ...current, twoStepLogin: enabled }));
-    } catch (error) {
-      alert(error.response?.data?.message || "שגיאה בשמירת ההגדרה");
-    }
+    await axios.put(`${apiUrl}/api/admin/two-step`, { enabled }, {
+      headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+    });
+    setAdmin((current) => ({ ...current, twoStepLogin: enabled }));
   };
 
   const renderSection = () => {
-    switch (selectedSection) {
+    switch (section) {
+      case "":
+        return <AdminToday />;
       case "products":
         return <ProductManagement />;
       case "customers":
@@ -93,149 +124,55 @@ const AdminPanel = () => {
       case "design":
         return <StoreDesign draft={designDraft} onDraftChange={setDesignDraft} />;
       case "settings":
-        return <StoreSettings />;
+        return <StoreSettings twoStepLogin={admin.twoStepLogin} onTwoStepChange={changeTwoStep} />;
       default:
-        return <ProductManagement />;
+        return null;
     }
   };
 
-  if (!admin) {
-    return null;
-  }
+  if (!SECTIONS.some(({ path }) => path === section)) return <NotFound />;
+  if (!admin) return null;
+
+  const backToStore = (
+    <button type="button" className="admin-link" onClick={askToLeave}>
+      <AdminIcon name="store" />
+      חזרה לחנות
+    </button>
+  );
+  const isInMenu = SECTIONS.findIndex(({ path }) => path === section) >= ON_PHONE;
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        backgroundColor: "#f5f5f5",
-        padding: "20px",
-      }}
-    >
-      {/* כותרת */}
-      <Typography
-        variant="h4"
-        align="center"
-        sx={{
-          color: "#333",
-          fontWeight: "bold",
-          marginBottom: "20px",
-        }}
-      >
-        ברוכים הבאים לממשק מנהל
-      </Typography>
+    <div className="admin">
+      <nav className="admin-side" aria-label="ניהול החנות">
+        <p className="admin-store">{store_name}<small>ניהול</small></p>
+        {SECTIONS.map((item) => <SectionLink key={item.path} {...item} />)}
+        <div className="admin-side-end">{backToStore}</div>
+      </nav>
 
-      {/* כפתור יציאה */}
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          marginBottom: "20px", // מרווח אחרי הכפתור
-        }}
-      >
-        <Button
-          variant="contained"
-          sx={{
-            backgroundColor: "#ff5722", // כתום מותאם אישית
-            color: "#fff", // צבע הטקסט
-            "&:hover": {
-              backgroundColor: "#e64a19", // צבע בעת ריחוף
-            },
-            fontWeight: "bold",
-            padding: "10px 20px",
-            fontSize: "16px",
-          }}
-          onClick={() => (designDraft ? setIsLeaving(true) : leaveAdminMode())}
-        >
-          חזרה לחנות
-        </Button>
-      </Box>
+      <main className="admin-main">{renderSection()}</main>
+
+      <nav className="admin-bottom" aria-label="ניהול החנות">
+        {SECTIONS.slice(0, ON_PHONE).map((item) => <SectionLink key={item.path} {...item} />)}
+        <button type="button" className={isInMenu ? "admin-link active" : "admin-link"} aria-haspopup="dialog" onClick={() => setIsMenuOpen(true)}>
+          <AdminIcon name="more" />
+          עוד
+        </button>
+      </nav>
+      <Drawer anchor="bottom" open={isMenuOpen} onClose={() => setIsMenuOpen(false)}>
+        <nav className="admin-menu" dir="rtl" aria-label="מסכים נוספים">
+          {SECTIONS.slice(ON_PHONE).map((item) => <SectionLink key={item.path} {...item} onClick={() => setIsMenuOpen(false)} />)}
+          {backToStore}
+        </nav>
+      </Drawer>
 
       <Dialog open={isLeaving} onClose={() => setIsLeaving(false)} dir="rtl">
         <DialogTitle>יש שינויים בעיצוב שלא נשמרו</DialogTitle>
         <DialogActions>
           <Button color="error" onClick={leaveAdminMode}>יציאה בלי לשמור</Button>
-          <Button variant="contained" onClick={() => { setIsLeaving(false); setSelectedSection("design"); }}>חזרה לעיצוב</Button>
+          <Button variant="contained" onClick={() => { setIsLeaving(false); setIsMenuOpen(false); navigate("/adminPanel/design"); }}>חזרה לעיצוב</Button>
         </DialogActions>
       </Dialog>
-
-      <Box sx={{ textAlign: "center", marginBottom: "20px" }}>
-        <FormControlLabel
-          control={<Switch checked={admin.twoStepLogin} onChange={(event) => changeTwoStep(event.target.checked)} />}
-          label="אימות דו-שלבי: קישור במייל בכל דפדפן חדש"
-        />
-      </Box>
-
-      {/* תפריט ניווט */}
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          marginBottom: "20px",
-        }}
-      >
-        <ButtonGroup
-          variant="contained"
-          aria-label="Admin Panel Navigation"
-          sx={{ boxShadow: "0px 2px 4px rgba(0,0,0,0.2)", flexWrap: "wrap", justifyContent: "center" }}
-        >
-          <Button
-            color={selectedSection === "products" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("products")}
-          >
-            ניהול מוצרים
-          </Button>
-          <Button
-            color={selectedSection === "customers" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("customers")}
-          >
-            ניהול לקוחות
-          </Button>
-          <Button
-            color={selectedSection === "orders" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("orders")}
-          >
-            ניהול הזמנות
-          </Button>
-          <Button
-            color={selectedSection === "reports" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("reports")}
-          >
-            דוחות
-          </Button>
-          <Button
-            color={selectedSection === "categories" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("categories")}
-          >
-            ניהול קטגוריות
-          </Button>
-          <Button
-            color={selectedSection === "design" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("design")}
-          >
-            עיצוב החנות
-          </Button>
-          <Button
-            color={selectedSection === "settings" ? "primary" : "secondary"}
-            onClick={() => setSelectedSection("settings")}
-          >
-            הגדרות חנות
-          </Button>
-        </ButtonGroup>
-      </Box>
-
-      {/* תוכן */}
-      <Paper
-        elevation={3}
-        sx={{
-          maxWidth: "1200px",
-          margin: "0 auto",
-          padding: "20px",
-          backgroundColor: "#fff",
-        }}
-      >
-        {renderSection()}
-      </Paper>
-    </Box>
+    </div>
   );
 };
 
