@@ -16,6 +16,7 @@ import {
   Autocomplete,
 } from "@mui/material";
 import storeStorage from "../storeStorage";
+import InventoryImport from "./InventoryImport";
 
 const ProductManagement = () => {
   const [products, setProducts] = useState([]);
@@ -134,6 +135,7 @@ const ProductManagement = () => {
       >
         הוספת מוצר חדש
       </Button>
+      <InventoryImport products={products} categories={categories} onSaved={fetchProducts} />
 
       <Tabs
         value={selectedCategory}

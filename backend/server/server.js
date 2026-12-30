@@ -16,6 +16,8 @@ const port = process.env.PORT || 3001;
 app.use(cors({
   origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((origin) => origin.trim()) : true,
 }));
+// עדכון מלאי מקובץ שולח הרבה שורות, ולכן רק שם מותרת בקשה גדולה
+app.use("/stores/:storeSlug/api/admin/products/import", express.json({ limit: "1mb" }));
 app.use(express.json());
 
 // בענן השרת יושב מאחורי proxy, וצריך להגדיר TRUST_PROXY=1 כדי לזהות את כתובת הלקוח

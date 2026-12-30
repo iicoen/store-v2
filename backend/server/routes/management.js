@@ -5,6 +5,7 @@ const db = require('../config/database');
 const { sanitizeEmailInput } = require('../utils/normalizeEmail');
 const { authenticateToken } = require('../middlewares/auth');
 const { findManager } = require('../utils/managers');
+const { MAX_IMPORT_ROWS, MODES, buildImportPlan, saveImportPlan } = require('../utils/productImport');
 const { sendAdminLink, consumeAdminLink } = require('../utils/adminLinks');
 
 const jwt = require("jsonwebtoken");
@@ -300,6 +301,49 @@ router.delete("/products/:id", authenticateAdmin, async (req, res) => {
     res.json({ message: "Product deleted" });
   } catch (err) {
     sendDbError(res, err, "שגיאה במחיקת המוצר", "אי אפשר למחוק מוצר שכבר נמכר. אפשר לעדכן את המלאי שלו ל-0.");
+  }
+});
+
+// עדכון מוצרים מקובץ. בלי planId מחזיר תצוגה מקדימה, ועם planId שומר בדיוק את מה שהוצג
+router.post("/products/import", authenticateAdmin, async (req, res) => {
+  const { rows, mode = "set", planId } = req.body;
+  if (!Array.isArray(rows) || rows.length === 0 || !MODES.includes(mode)) {
+    return res.status(400).json({ message: "הבקשה אינה תקינה" });
+  }
+  if (rows.length > MAX_IMPORT_ROWS) {
+    return res.status(400).json({ message: `אפשר לעדכן עד ${MAX_IMPORT_ROWS} שורות בקובץ אחד` });
+  }
+
+  const storeId = req.store.store_id;
+  const loadPlan = async (connection, lock = "") => {
+    const [products] = await connection.query(
+      `SELECT product_id, product_name, category_id, price, quantity_in_stock, recommended_quantity
+       FROM products WHERE store_id = ? ORDER BY product_id ${lock}`,
+      [storeId]
+    );
+    const [categories] = await connection.query("SELECT category_id, category_name FROM categories WHERE store_id = ?", [storeId]);
+    return { plan: buildImportPlan({ rows, products, categories, mode }), categories };
+  };
+
+  try {
+    if (!planId) return res.json((await loadPlan(db.promise())).plan);
+
+    const { plan, isSaved } = await db.withTransaction(async (connection) => {
+      // FOR UPDATE: הזמנה שמתבצעת עכשיו מחכה, ולא משנה מלאי באמצע העדכון
+      const current = await loadPlan(connection, "FOR UPDATE");
+      if (current.plan.planId !== planId) return { plan: current.plan, isSaved: false };
+      await saveImportPlan(connection, storeId, current.plan, current.categories);
+      return { plan: current.plan, isSaved: true };
+    });
+    if (!isSaved) {
+      return res.status(409).json({ message: "המלאי השתנה מאז התצוגה. בדוק את התצוגה המעודכנת ואשר שוב.", plan });
+    }
+    return res.json({ message: `נשמר: ${plan.counts.update} מוצרים עודכנו, ${plan.counts.new} נוספו.`, counts: plan.counts });
+  } catch (error) {
+    if (error.code === "ER_LOCK_DEADLOCK") {
+      return res.status(409).json({ message: "בוצעה הזמנה באותו רגע, ושום דבר לא נשמר. נסה שוב." });
+    }
+    return sendDbError(res, error, "שגיאה בעדכון המלאי מהקובץ. שום דבר לא נשמר.");
   }
 });
 

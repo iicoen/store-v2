@@ -121,6 +121,12 @@ Optional demo categories and products for the `main` store are in `database/seed
 
 Password reset links expire after 60 minutes. Requesting a new link invalidates previous reset links for the same email.
 
+## Updating stock from a file
+
+In admin mode, "עדכון מלאי מקובץ" in the product screen accepts `xlsx` and `csv` files, up to 2,000 rows. The file needs a header row with `שם מוצר` (product name) or `מספר מוצר` (product number), and at least one more column: `כמות` (quantity), `מחיר` (price), `קטגוריה` (category), or `כמות מומלצת` (recommended quantity). An empty cell keeps the current value. "הורדת המלאי ל-Excel" creates a file in this format.
+
+The browser reads the file and sends only the rows. The server checks every row, returns a preview, and saves only if the store has not changed since the preview.
+
 ## Changing the database
 
 Every change to the tables is a new numbered file in `database/migrations`, for example `004_add_invoice_numbers.sql`. `npm run migrate` runs only the files that have not run yet, in order, and records them in the `schema_migrations` table. Never edit a file that has already run; add a new one.

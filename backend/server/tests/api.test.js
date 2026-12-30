@@ -223,6 +223,57 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
     assert.ok(await login("new@example.com"));
   });
 
+  await t.test("עדכון מלאי מקובץ: תצוגה מקדימה ושמירה", async () => {
+    const send = (body, options = {}) => call("POST", "/api/admin/products/import", { token: admin, body, ...options });
+    const productCount = async () => (await call("GET", "/api/products")).body.length;
+    const before = await stockOf(productId);
+    const countBefore = await productCount();
+    const rows = [
+      { row: 2, product_name: "ספר", quantity: 20, price: "25.50" },
+      { row: 3, product_name: "מחברת", price: 5, quantity: 7, category: "ספרים" },
+      { row: 4, product_name: "עט", quantity: "הרבה", price: 1 },
+    ];
+
+    assert.equal((await send({ rows }, { token: a })).status, 403);
+    for (const bad of [{}, { rows: [] }, { rows: "x" }, { rows, mode: "x" }, { rows: Array(2001).fill(rows[0]) }]) {
+      assert.equal((await send(bad)).status, 400);
+    }
+
+    const preview = await send({ rows });
+    assert.deepEqual(preview.body.counts, { new: 1, update: 1, same: 0, error: 1 });
+    assert.equal(await stockOf(productId), before); // תצוגה לא שומרת
+    assert.equal((await send({ rows, planId: "wrong" })).status, 409);
+
+    // מכירה בין התצוגה לשמירה מחייבת אישור מחדש
+    await db.promise().query("UPDATE products SET quantity_in_stock = quantity_in_stock + 1 WHERE product_id = ?", [productId]);
+    const stale = await send({ rows, planId: preview.body.planId });
+    assert.equal(stale.status, 409);
+    assert.equal(await stockOf(productId), before + 1);
+    assert.equal(await productCount(), countBefore);
+
+    assert.equal((await send({ rows, planId: stale.body.plan.planId })).status, 200);
+    const products = (await call("GET", "/api/products")).body;
+    const book = products.find((product) => product.product_id === productId);
+    assert.deepEqual([book.quantity_in_stock, book.price, book.recommended_quantity], [20, "25.50", 60]);
+    const notebook = products.find((product) => product.product_name === "מחברת");
+    assert.deepEqual([notebook.quantity_in_stock, notebook.price, notebook.recommended_quantity], [7, "5.00", 10]);
+    assert.ok(notebook.category_id);
+    assert.equal(products.length, countBefore + 1); // השורה השגויה לא נשמרה
+
+    // סחורה שהגיעה מתווספת פעם אחת, גם אם לוחצים פעמיים על שמירה
+    const delivery = { rows: [{ product_id: productId, quantity: 5 }], mode: "add" };
+    const { planId } = (await send(delivery)).body;
+    const results = await Promise.all([send({ ...delivery, planId }), send({ ...delivery, planId })]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+    assert.equal(await stockOf(productId), 25);
+
+    // קובץ גדול עובר, ושמות גדולים בנתיב אחר עדיין מוגבלים
+    const many = Array.from({ length: 2000 }, (_, i) => ({ row: i + 2, product_name: `מוצר בדיקה ארוך מספר ${i}`, price: 1, quantity: 1 }));
+    assert.equal((await send({ rows: many })).body.counts.new, 2000);
+    assert.equal((await call("POST", "/api/admin/categories", { token: admin, body: { category_name: "x".repeat(200000) } })).status, 413);
+    await db.promise().query("DELETE FROM products WHERE product_id = ?", [notebook.product_id]);
+  });
+
   await t.test("מנהל חנות: מינוי, אימות מייל, אימות דו-שלבי וביטול", async () => {
     const customers = (await call("GET", "/api/admin/customers", { token: admin })).body;
     const idOf = (email) => customers.find((customer) => customer.email === email).customer_id;
@@ -366,6 +417,9 @@ test("API", { skip: enabled ? false : "הגדר TEST_DB_NAME למסד ששמו �
         assert.equal((await other(method, path, { token: otherAdmin, body })).status, 404, `${method} ${path}`);
       }
       assert.equal((await call("GET", "/api/products")).body[0].product_name, "ספר");
+
+      const stolen = await other("POST", "/api/admin/products/import", { token: otherAdmin, body: { rows: [{ product_id: productId, quantity: 0 }] } });
+      assert.equal(stolen.body.items[0].status, "error");
 
       const [mainCategory] = (await call("GET", "/api/categories")).body;
       const linked = { ...product, category_id: mainCategory.category_id };
