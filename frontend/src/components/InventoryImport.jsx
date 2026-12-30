@@ -1,14 +1,15 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import {
-  Box, Button, FormControlLabel, Modal, Radio, RadioGroup,
-  Table, TableBody, TableCell, TableHead, TableRow, Typography,
-} from "@mui/material";
-import apiUrl, { storeSlug } from "../config.js";
+import apiUrl from "../config.js";
+import SidePanel from "./SidePanel";
 import storeStorage from "../storeStorage";
-import { downloadInventory, readInventoryFile } from "../inventoryFile";
+import { readInventoryFile } from "../inventoryFile";
 
-const STATUS_LABELS = { new: "חדש", update: "עדכון", error: "שגיאה" };
+const STATUSES = {
+  new: { label: "חדש", tag: "tag tag-success" },
+  update: { label: "עדכון", tag: "tag" },
+  error: { label: "שגיאה", tag: "tag tag-danger" },
+};
 const FIELD_LABELS = {
   product_name: "שם",
   category: "קטגוריה",
@@ -19,35 +20,33 @@ const FIELD_LABELS = {
 const describeChange = ({ field, from, to }) =>
   from === null ? `${FIELD_LABELS[field]}: ${to}` : `${FIELD_LABELS[field]}: מ-${from} ל-${to}`;
 
-// הורדת המלאי לקובץ, ועדכון שלו מקובץ עם תצוגה מקדימה לפני השמירה
-const InventoryImport = ({ products, categories, onSaved }) => {
-  const [isOpen, setIsOpen] = useState(false);
+const send = (body) =>
+  axios.post(`${apiUrl}/api/admin/products/import`, body, {
+    headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+  });
+
+// עדכון המלאי מקובץ, עם תצוגה מקדימה לפני השמירה
+const InventoryImport = ({ open, onClose, onSaved }) => {
   const [mode, setMode] = useState("set");
   const [rows, setRows] = useState(null);
   const [fileName, setFileName] = useState("");
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-
-  const send = (body) =>
-    axios.post(`${apiUrl}/api/admin/products/import`, body, {
-      headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
-    });
+  const fileInput = useRef(null);
 
   const reset = () => {
     setRows(null);
     setFileName("");
     setPlan(null);
     setError("");
-    setMessage("");
   };
 
-  const open = () => {
+  useEffect(() => {
+    if (!open) return;
     reset();
     setMode("set");
-    setIsOpen(true);
-  };
+  }, [open]);
 
   const preview = async (nextRows, nextMode) => {
     setIsLoading(true);
@@ -87,9 +86,7 @@ const InventoryImport = ({ products, categories, onSaved }) => {
     setError("");
     try {
       const response = await send({ rows, mode, planId: plan.planId });
-      reset();
-      setMessage(response.data.message);
-      onSaved();
+      onSaved(response.data.message);
     } catch (err) {
       // המלאי השתנה מאז התצוגה: השרת מחזיר תצוגה חדשה לאישור
       if (err.response?.data?.plan) setPlan(err.response.data.plan);
@@ -99,96 +96,58 @@ const InventoryImport = ({ products, categories, onSaved }) => {
     }
   };
 
-  const download = async () => {
-    try {
-      await downloadInventory(products, categories, storeSlug);
-    } catch (err) {
-      console.error("Creating the Excel file failed:", err);
-      alert("שגיאה ביצירת הקובץ");
-    }
-  };
-
   const changeCount = plan ? plan.counts.new + plan.counts.update : 0;
 
   return (
-    <>
-      <Button variant="outlined" onClick={open} sx={{ marginBottom: "20px", marginInlineStart: 1 }}>
-        עדכון מלאי מקובץ
-      </Button>
-      <Button variant="outlined" onClick={download} sx={{ marginBottom: "20px", marginInlineStart: 1 }}>
-        הורדת המלאי ל-Excel
-      </Button>
+    <SidePanel title="עדכון מלאי מקובץ" open={open} onClose={onClose} isWide>
+      <p className="panel-line">
+        קובץ xlsx או csv עם העמודות "שם מוצר" או "מספר מוצר", ועוד לפחות אחת מהעמודות: כמות, מחיר, קטגוריה, כמות מומלצת.
+        תא ריק לא משנה את הערך הקיים.
+      </p>
+      <fieldset className="choices" disabled={isLoading}>
+        <legend>מה הכמות בקובץ?</legend>
+        {[["set", "ספירת מלאי: מחליפה את המלאי הקיים"], ["add", "סחורה שהגיעה: מתווספת למלאי הקיים"]].map(([value, label]) => (
+          <label className="choice" key={value}>
+            <input type="radio" name="import-mode" value={value} checked={mode === value} onChange={() => changeMode(value)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
 
-      <Modal open={isOpen} onClose={() => setIsOpen(false)}>
-        <Box
-          dir="rtl"
-          sx={{
-            background: "white", padding: "20px", margin: "5vh auto", width: "min(92%, 900px)",
-            maxHeight: "90vh", overflowY: "auto", borderRadius: "8px", boxSizing: "border-box",
-          }}
-        >
-          <Typography variant="h5" gutterBottom>עדכון מלאי מקובץ</Typography>
-          <Typography gutterBottom>
-            קובץ xlsx או csv עם העמודות "שם מוצר" או "מספר מוצר", ועוד לפחות אחת מהעמודות: כמות, מחיר, קטגוריה, כמות מומלצת.
-            תא ריק לא משנה את הערך הקיים.
-          </Typography>
+      <button type="button" className={plan ? "btn" : "btn btn-main"} disabled={isLoading} onClick={() => fileInput.current.click()}>
+        {fileName ? "בחירת קובץ אחר" : "בחירת קובץ"}
+      </button>
+      <input ref={fileInput} type="file" accept=".xlsx,.csv" hidden aria-label="קובץ מלאי" onChange={chooseFile} />
+      {fileName && <p className="panel-line file-name">{fileName}</p>}
 
-          <RadioGroup value={mode} onChange={(event) => changeMode(event.target.value)}>
-            <FormControlLabel value="set" control={<Radio disabled={isLoading} />} label="ספירת מלאי: הכמות בקובץ מחליפה את המלאי" />
-            <FormControlLabel value="add" control={<Radio disabled={isLoading} />} label="סחורה שהגיעה: הכמות בקובץ מתווספת למלאי" />
-          </RadioGroup>
+      {isLoading && <div role="status" aria-label="הקובץ נבדק"><div className="skeleton-line" /><div className="skeleton-line short" /></div>}
+      {error && <p className="error" role="alert">{error}</p>}
 
-          <Button variant="contained" component="label" disabled={isLoading} sx={{ marginTop: 1 }}>
-            בחירת קובץ
-            <input type="file" accept=".xlsx,.csv" hidden onChange={chooseFile} />
-          </Button>
-          {fileName && <Typography component="span" sx={{ marginInlineStart: 1 }}>{fileName}</Typography>}
-
-          {isLoading && <Typography sx={{ marginTop: 2 }}>בודק...</Typography>}
-          {error && <Typography color="error" sx={{ marginTop: 2 }}>{error}</Typography>}
-          {message && <Typography color="green" sx={{ marginTop: 2 }}>{message}</Typography>}
-
-          {plan && (
-            <>
-              <Typography sx={{ marginTop: 2 }}>
-                {plan.counts.update} מוצרים יתעדכנו, {plan.counts.new} חדשים, {plan.counts.same} בלי שינוי.
-                {plan.counts.error > 0 && ` ${plan.counts.error} שורות עם שגיאה לא יישמרו.`}
-              </Typography>
-              <Box sx={{ overflowX: "auto" }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      {["שורה", "מוצר", "מצב", "מה ישתנה"].map((title) => <TableCell key={title} align="right">{title}</TableCell>)}
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {plan.items.filter((item) => item.status !== "same").map((item, index) => (
-                      <TableRow key={index}>
-                        <TableCell align="right">{item.row}</TableCell>
-                        <TableCell align="right">{item.product_name}</TableCell>
-                        <TableCell align="right">{STATUS_LABELS[item.status]}</TableCell>
-                        <TableCell align="right" sx={{ color: item.status === "error" ? "error.main" : "inherit" }}>
-                          {item.message || item.changes.map(describeChange).join(", ")}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Box>
-            </>
-          )}
-
-          <Box sx={{ marginTop: 2 }}>
-            {plan && (
-              <Button variant="contained" onClick={save} disabled={isLoading || changeCount === 0}>
-                שמירת {changeCount} שינויים
-              </Button>
-            )}
-            <Button onClick={() => setIsOpen(false)} sx={{ marginInlineStart: 1 }}>סגירה</Button>
-          </Box>
-        </Box>
-      </Modal>
-    </>
+      {plan && (
+        <>
+          <h3>מה ישתנה</h3>
+          <p className="panel-line">
+            לעדכון: {plan.counts.update}, חדשים: {plan.counts.new}, בלי שינוי: {plan.counts.same}.
+            {plan.counts.error > 0 && ` שורות עם שגיאה, שלא יישמרו: ${plan.counts.error}.`}
+          </p>
+          {plan.items.filter((item) => item.status !== "same").map((item) => (
+            <div className="row" key={`${item.row}-${item.product_name}`}>
+              <span>
+                {item.product_name || "בלי שם"} <small>שורה {item.row}</small>
+                <br />
+                <small>{item.message || item.changes.map(describeChange).join(", ")}</small>
+              </span>
+              <span className={STATUSES[item.status].tag}>{STATUSES[item.status].label}</span>
+            </div>
+          ))}
+          <div className="panel-actions sticky-actions">
+            <button type="button" className="btn btn-main" onClick={save} disabled={isLoading || changeCount === 0}>
+              {changeCount === 1 ? "שמירת שינוי אחד" : `שמירת ${changeCount} שינויים`}
+            </button>
+          </div>
+        </>
+      )}
+    </SidePanel>
   );
 };
 

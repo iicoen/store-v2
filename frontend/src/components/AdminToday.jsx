@@ -47,7 +47,7 @@ const StockRow = ({ product, onSaved }) => {
   return (
     <li className="task">
       <div className="task-text">
-        <strong>{product_name}</strong>
+        <Link to={`/adminPanel/products?product=${product_id}`}>{product_name}</Link>
         <span className={stock < 1 ? "tag tag-danger" : "tag tag-warning"}>{stock < 1 ? "אזל" : `נשארו ${stock} מתוך ${recommended}`}</span>
       </div>
       {quantity === null ? (

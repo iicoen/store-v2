@@ -1,392 +1,235 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import axios from "axios";
-import apiUrl from "../config.js";
-import {
-  Button,
-  TextField,
-  Typography,
-  Modal,
-  Box,
-  Grid,
-  Tabs,
-  Tab,
-  Autocomplete,
-} from "@mui/material";
-import storeStorage from "../storeStorage";
+import apiUrl, { storeSlug } from "../config.js";
+import ConfirmDialog from "./ConfirmDialog";
 import InventoryImport from "./InventoryImport";
-import ProductTable from "./ProductTable";
+import ProductForm from "./ProductForm";
+import ProductRows, { filterAndSort, isLowStock } from "./ProductRows";
+import SidePanel from "./SidePanel";
+import useNotice from "../hooks/useNotice";
+import { downloadInventory } from "../inventoryFile";
+import storeStorage from "../storeStorage";
 
+const NO_FILTERS = { search: "", category: "", onlyLowStock: false };
+const PAGE = 25;
+
+const authHeaders = () => ({
+  headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
+});
+const errorText = (error, fallback) => error.response?.data?.message || fallback;
+
+// המוצר הפתוח נמצא בכתובת: ?product=12, או ?product=new להוספה
 const ProductManagement = () => {
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(null); // null = עוד לא נטען
   const [categories, setCategories] = useState([]);
-  const [selectedCategory, setSelectedCategory] = useState("");
-  const [newProduct, setNewProduct] = useState({
-    name: "",
-    price: "",
-    description: "",
-    quantity: "",
-    category_id: "",
-  });
-  const [editProduct, setEditProduct] = useState(null);
-  const [openModal, setOpenModal] = useState(false);
-  const [openAddModal, setOpenAddModal] = useState(false);
+  const [error, setError] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [sort, setSort] = useState("name");
+  const [shown, setShown] = useState(PAGE);
+  const [isImporting, setIsImporting] = useState(false);
+  const [question, setQuestion] = useState(null); // השאלה שמוצגת לפני מחיקה או יציאה בלי שמירה
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [notice, notify] = useNotice();
+  const isDirty = useRef(false);
+
+  const fetchProducts = useCallback(async () => {
+    try {
+      const [productsResponse, categoriesResponse] = await Promise.all([
+        axios.get(`${apiUrl}/api/products`),
+        axios.get(`${apiUrl}/api/categories`),
+      ]);
+      setProducts(productsResponse.data);
+      setCategories(categoriesResponse.data);
+      setError("");
+      return productsResponse.data;
+    } catch (err) {
+      setError(errorText(err, "שגיאה בטעינת המוצרים"));
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     fetchProducts();
-    fetchCategories();
-  }, []);
+  }, [fetchProducts]);
 
-  const fetchProducts = async () => {
+  const changeFilters = (changes) => {
+    setFilters((current) => ({ ...current, ...changes }));
+    setShown(PAGE);
+  };
+
+  const openId = searchParams.get("product");
+  const isNew = openId === "new";
+  const open = products?.find((product) => String(product.product_id) === openId);
+  // המלאי שהוצג כשהחלון נפתח נשלח עם השמירה, כדי שהשרת לא ידרוס מכירה שהתבצעה בזמן העריכה
+  const seenStock = useRef(null);
+  const openProduct = (id) => setSearchParams({ product: id });
+  const closePanel = () => {
+    isDirty.current = false;
+    setSearchParams({}, { replace: true });
+  };
+  useEffect(() => {
+    seenStock.current = open ? open.quantity_in_stock : null;
+    // רק כשנפתח מוצר אחר, ולא כשהרשימה מתרעננת ברקע
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open?.product_id]);
+
+  const askBeforeClose = () => {
+    if (!isDirty.current) return closePanel();
+    return setQuestion({
+      title: "לצאת בלי לשמור?",
+      text: "השינויים שהקלדת יימחקו.",
+      confirmLabel: "יציאה בלי שמירה",
+      cancelLabel: "המשך עריכה",
+      onConfirm: closePanel,
+    });
+  };
+
+  const saveProduct = async (draft) => {
     try {
-      const response = await axios.get(`${apiUrl}/api/products`);
-      setProducts(response.data);
-    } catch (error) {
-      console.error("Error fetching products", error);
+      if (open) {
+        await axios.put(`${apiUrl}/api/admin/products/${open.product_id}`, { ...draft, expected_quantity: seenStock.current }, authHeaders());
+      } else {
+        await axios.post(`${apiUrl}/api/admin/products`, draft, authHeaders());
+      }
+    } catch (err) {
+      if (err.response?.status === 409) {
+        // ההודעה מראה את המלאי החדש, ולכן שמירה נוספת היא החלטה של המנהל
+        const fresh = (await fetchProducts())?.find((product) => product.product_id === open?.product_id);
+        if (fresh) seenStock.current = fresh.quantity_in_stock;
+      }
+      return errorText(err, "המוצר לא נשמר. נסה שוב.");
     }
+    closePanel();
+    notify(open ? "המוצר נשמר" : `המוצר "${draft.product_name.trim()}" נוסף`);
+    fetchProducts();
+    return undefined;
   };
 
-  const fetchCategories = async () => {
-    try {
-      const response = await axios.get(`${apiUrl}/api/categories`);
-      setCategories(response.data);
-    } catch (error) {
-      console.error("Error fetching categories", error);
-    }
-  };
-
-  const handleEditProduct = (product) => {
-    // המלאי שהוצג נשלח עם השמירה, כדי שהשרת לא ידרוס מכירה שהתבצעה בזמן העריכה
-    setEditProduct({ ...product, expected_quantity: product.quantity_in_stock });
-    setOpenModal(true);
-  };
-
-  const saveProduct = async () => {
-    const token = storeStorage.getItem("adminToken");
-    try {
-      await axios.put(
-        `${apiUrl}/api/admin/products/${editProduct.product_id}`,
-        editProduct,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+  const askDelete = (product) => (run) => setQuestion({
+    title: `למחוק את "${product.product_name}"?`,
+    text: "אי אפשר לשחזר מוצר שנמחק.",
+    confirmLabel: "מחיקת המוצר",
+    onConfirm: () => run(async () => {
+      try {
+        await axios.delete(`${apiUrl}/api/admin/products/${product.product_id}`, authHeaders());
+      } catch (err) {
+        return errorText(err, "המוצר לא נמחק. נסה שוב.");
+      }
+      closePanel();
+      notify("המוצר נמחק");
       fetchProducts();
-      setOpenModal(false);
-    } catch (error) {
-      console.error("Error updating product", error);
-      alert(error.response?.data?.message || "שגיאה בעדכון המוצר");
-    }
-  };
+      return undefined;
+    }),
+  });
 
-  // עריכה מהירה מהטבלה. הטבלה מציגה את השגיאה ליד השדה
+  // עריכה מהירה מהרשימה. השגיאה מוצגת ליד השדה
   const quickSave = async (product, changes) => {
     try {
-      await axios.patch(`${apiUrl}/api/admin/products/${product.product_id}`, changes, {
-        headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
-      });
+      await axios.patch(`${apiUrl}/api/admin/products/${product.product_id}`, changes, authHeaders());
       await fetchProducts();
-    } catch (error) {
-      if (error.response?.status === 409) fetchProducts();
-      throw new Error(error.response?.data?.message || "שגיאה בשמירה. נסה שוב.");
+    } catch (err) {
+      if (err.response?.status === 409) fetchProducts();
+      throw new Error(errorText(err, "שגיאה בשמירה. נסה שוב."));
     }
   };
 
-  const deleteProduct = async (productId) => {
-    if (!window.confirm("למחוק את המוצר? אי אפשר לשחזר אותו.")) return;
-    const token = storeStorage.getItem("adminToken");
+  const download = async () => {
     try {
-      await axios.delete(`${apiUrl}/api/admin/products/${productId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      fetchProducts();
-      setOpenModal(false);
-    } catch (error) {
-      console.error("Error deleting product", error);
-      alert(error.response?.data?.message || "שגיאה במחיקת המוצר");
+      await downloadInventory(products, categories, storeSlug);
+    } catch (err) {
+      console.error("Creating the Excel file failed:", err);
+      notify("הקובץ לא נוצר. נסה שוב.");
     }
   };
 
-  const addProduct = async () => {
-    const token = storeStorage.getItem("adminToken");
-    try {
-      await axios.post(`${apiUrl}/api/admin/products`, newProduct, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      fetchProducts();
-      setNewProduct({
-        name: "",
-        price: "",
-        description: "",
-        quantity: "",
-        category_id: "",
-      });
-      setOpenAddModal(false);
-    } catch (error) {
-      console.error("Error adding product", error);
-      alert(error.response?.data?.message || "שגיאה בהוספת המוצר");
-    }
-  };
+  if (!products) {
+    return (
+      <div className="screen">
+        <h1>מוצרים</h1>
+        {error
+          ? <><p className="error" role="alert">{error}</p><button type="button" className="btn" onClick={fetchProducts}>ניסיון נוסף</button></>
+          : <div role="status" aria-label="המוצרים נטענים">{[1, 2, 3, 4, 5].map((key) => <div className="task" key={key}><div className="skeleton-line" /></div>)}</div>}
+      </div>
+    );
+  }
 
-  const filterProductsByCategory = (categoryId) => {
-    setSelectedCategory(categoryId);
-  };
-
-  const filteredProducts = selectedCategory
-    ? products.filter((product) => product.category_id === selectedCategory)
-    : products;
+  const categoryNames = new Map(categories.map((category) => [category.category_id, category.category_name]));
+  const visible = filterAndSort(products, { ...filters, sort });
+  const beforeStock = filterAndSort(products, { ...filters, onlyLowStock: false }); // המספרים שליד הכפתורים
+  const hasFilters = Object.values(filters).some(Boolean);
 
   return (
-    <div style={{ padding: "10px", fontSize: "0.9rem" }}>
-      <Typography variant="h5" gutterBottom>
-        ניהול מוצרים
-      </Typography>
+    <div className="screen">
+      <div className="screen-head">
+        <h1>מוצרים</h1>
+        <button type="button" className="btn btn-main" onClick={() => openProduct("new")}>הוספת מוצר</button>
+        <button type="button" className="btn" onClick={() => setIsImporting(true)}>עדכון מקובץ</button>
+        {products.length > 0 && <button type="button" className="btn" onClick={download}>הורדה ל-Excel</button>}
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
 
-      <Button
-        variant="contained"
-        color="primary"
-        onClick={() => setOpenAddModal(true)}
-        style={{ marginBottom: "20px" }}
-      >
-        הוספת מוצר חדש
-      </Button>
-      <InventoryImport products={products} categories={categories} onSaved={fetchProducts} />
+      {products.length === 0 ? <p>עדיין אין מוצרים בחנות. אפשר להוסיף מוצר אחד, או להעלות קובץ Excel עם כולם.</p> : (
+        <>
+          <div className="filters">
+            <input
+              type="search"
+              className="text-input"
+              aria-label="חיפוש מוצר"
+              placeholder="חיפוש מוצר"
+              value={filters.search}
+              onChange={(event) => changeFilters({ search: event.target.value })}
+            />
+            <select className="text-input" aria-label="קטגוריה" value={filters.category} onChange={(event) => changeFilters({ category: event.target.value })}>
+              <option value="">כל הקטגוריות</option>
+              {categories.map((category) => <option key={category.category_id} value={category.category_id}>{category.category_name}</option>)}
+              {products.some((product) => !product.category_id) && <option value="none">בלי קטגוריה</option>}
+            </select>
+            <select className="text-input" aria-label="מיון" value={sort} onChange={(event) => setSort(event.target.value)}>
+              <option value="name">לפי שם</option>
+              <option value="cheap">מהזול ליקר</option>
+              <option value="expensive">מהיקר לזול</option>
+              <option value="stock">המלאי הנמוך קודם</option>
+            </select>
+          </div>
+          <div className="chips">
+            <button type="button" className="chip" aria-pressed={!filters.onlyLowStock} onClick={() => changeFilters({ onlyLowStock: false })}>הכול {beforeStock.length}</button>
+            <button type="button" className="chip" aria-pressed={filters.onlyLowStock} onClick={() => changeFilters({ onlyLowStock: true })}>מלאי נמוך {beforeStock.filter(isLowStock).length}</button>
+          </div>
+          <p className="list-summary">
+            לחיצה על מחיר או מלאי משנה אותם במקום.
+            {hasFilters && <button type="button" className="link" onClick={() => changeFilters(NO_FILTERS)}>ניקוי הסינון</button>}
+          </p>
 
-      <Tabs
-        value={selectedCategory}
-        onChange={(e, newValue) => filterProductsByCategory(newValue)}
-        variant="scrollable"
-        scrollButtons="auto"
-      >
-        <Tab label="כל המוצרים" value="" />
-        {categories.map((category) => (
-          <Tab
-            key={category.category_id}
-            label={category.category_name}
-            value={category.category_id}
-          />
-        ))}
-      </Tabs>
-
-      <ProductTable
-        products={filteredProducts}
-        categories={categories}
-        onEdit={handleEditProduct}
-        onQuickSave={quickSave}
-      />
-
-      {/* חלון הוספת מוצר */}
-      <Modal open={openAddModal} onClose={() => setOpenAddModal(false)}>
-        <Box
-          style={{
-            background: "white",
-            padding: "20px",
-            margin: "auto",
-            marginTop: "5vh",
-            width: "40%",
-            minWidth: "min(90%, 400px)",
-            maxHeight: "90vh",
-            overflowY: "auto",
-            borderRadius: "8px",
-          }}
-        >
-          <Typography variant="h5">הוספת מוצר חדש</Typography>
-          <Grid container spacing={0.5}>
-            <Grid item xs={12}>
-              <TextField
-                label="שם מוצר"
-                fullWidth
-                value={newProduct.name}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, name: e.target.value })
-                }
-              />
-            </Grid>
-            <Grid item xs={12}>
-              <TextField
-                label="מחיר"
-                type="number"
-                fullWidth
-                value={newProduct.price}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, price: e.target.value })
-                }
-              />
-            </Grid>
-            <Grid item xs={12}>
-              <TextField
-                label="תיאור"
-                fullWidth
-                value={newProduct.description}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, description: e.target.value })
-                }
-              />
-            </Grid>
-            <Grid item xs={12}>
-              <TextField
-                label="כמות במלאי"
-                type="number"
-                fullWidth
-                value={newProduct.quantity}
-                onChange={(e) =>
-                  setNewProduct({ ...newProduct, quantity: e.target.value })
-                }
-              />
-            </Grid>
-            <Grid item xs={12}>
-
-              <Autocomplete
-                options={categories}
-                getOptionLabel={(option) => option.category_name}
-                onChange={(event, newValue) => {
-                  setNewProduct({
-                    ...newProduct,
-                    category_id: newValue?.category_id || "",
-                  });
-                }}
-                renderInput={(params) => (
-                  <TextField {...params} label="קטגוריה" fullWidth />
-                )}
-              />
-            </Grid>
-          </Grid>
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={addProduct}
-            style={{ marginTop: "20px" }}
-          >
-            שמור
-          </Button>
-        </Box>
-      </Modal>
-
-      {/* חלון עריכה */}
-      <Modal open={openModal} onClose={() => setOpenModal(false)}>
-        <Box
-          style={{
-            background: "white",
-            padding: "20px",
-            margin: "auto",
-            marginTop: "5vh",
-            width: "40%",
-            minWidth: "min(90%, 400px)",
-            maxHeight: "90vh",
-            overflowY: "auto",
-            borderRadius: "8px",
-            direction: "rtl", // הוספת כיוון מימין לשמאל
-            textAlign: "right", // יישור הטקסט לימין
-          }}
-        >
-          <Typography variant="h5">עריכת מוצר</Typography>
-          {editProduct && (
-            <>
-              <Grid container spacing={2} direction="row-reverse">
-                <Grid item xs={12}>
-                  <TextField
-                    label="שם מוצר"
-                    fullWidth
-                    value={editProduct.product_name}
-                    onChange={(e) =>
-                      setEditProduct({
-                        ...editProduct,
-                        product_name: e.target.value,
-                      })
-                    }
-                    InputProps={{
-                      style: { textAlign: "right", direction: "rtl" },
-                    }}
-                    InputLabelProps={{
-                      style: { textAlign: "right", direction: "rtl" },
-                    }}
-                  />
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField
-                    label="מחיר"
-                    type="number" fullWidth value={editProduct.price}
-                    onChange={(e) =>
-                      setEditProduct({...editProduct, price: e.target.value,})}/>
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField
-                    label="תיאור מוצר"
-                    fullWidth
-                    value={editProduct.description || ""}
-                    onChange={(e) =>
-                      setEditProduct({...editProduct, description: e.target.value,})}/>
-                </Grid>
-                <Grid item xs={12}>
-                  <Autocomplete
-                    options={categories}
-                    getOptionLabel={(option) => option.category_name}
-                    value={categories.find((c) => c.category_id === editProduct.category_id) || null}
-                    onChange={(event, newValue) =>
-                      setEditProduct({ ...editProduct, category_id: newValue?.category_id || null })
-                    }
-                    renderInput={(params) => <TextField {...params} label="קטגוריה" fullWidth />}
-                  />
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField
-                    label="כמות במלאי"
-                    type="number" fullWidth value={editProduct.quantity_in_stock}
-                    onChange={(e) =>
-                      setEditProduct({...editProduct, quantity_in_stock: e.target.value,})}/>
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField
-                    label="כמות מומלצת"
-                    type="number" fullWidth value={editProduct.recommended_quantity}
-                    onChange={(e) =>
-                      setEditProduct({...editProduct, recommended_quantity: e.target.value,})}/>
-                </Grid>
-                <Grid item xs={12}>
-                  <TextField
-                    label="קישור לתמונה"
-                    type="url" fullWidth value={editProduct.image_url || ""}
-                    onChange={(e) =>
-                      setEditProduct({...editProduct, image_url: e.target.value,})}/>
-                </Grid>
-
-
-              </Grid>
-
-
-
-
-
-
-              <Grid
-                container
-                spacing={2}
-                justifyContent="flex-end"
-                sx={{ marginTop: "20px" }}
-                direction="row-reverse"
-              >
-                <Grid item>
-                  <Button
-                    variant="contained"
-                    color="primary"
-                    onClick={saveProduct}
-                    sx={{ width: "80px", height: "40px" }}
-                  >
-                    שמור
-                  </Button>
-                </Grid>
-                <Grid item>
-                  <Button
-                    variant="contained"
-                    color="secondary"
-                    onClick={() => deleteProduct(editProduct.product_id)}
-                    sx={{ width: "80px", height: "40px" }}
-                  >
-                    מחק
-                  </Button>
-                </Grid>
-              </Grid>
-            </>
+          {visible.length === 0 ? <p>אין מוצרים שמתאימים לסינון.</p> : (
+            <ProductRows
+              products={visible.slice(0, shown)}
+              categoryNames={categoryNames}
+              onOpen={(product) => openProduct(product.product_id)}
+              onQuickSave={quickSave}
+            />
           )}
-        </Box>
-      </Modal>
+          {visible.length > shown && <button type="button" className="btn" onClick={() => setShown(shown + PAGE)}>הצגת עוד ({visible.length - shown})</button>}
+        </>
+      )}
+
+      <SidePanel title={isNew ? "מוצר חדש" : "עריכת מוצר"} open={isNew || Boolean(open)} onClose={askBeforeClose}>
+        {(isNew || open) && (
+          <ProductForm key={openId} product={open} categories={categories} isDirtyRef={isDirty} onSave={saveProduct} onDelete={open && askDelete(open)} />
+        )}
+      </SidePanel>
+      <InventoryImport
+        open={isImporting}
+        onClose={() => setIsImporting(false)}
+        onSaved={(message) => { setIsImporting(false); notify(message); fetchProducts(); }}
+      />
+      <ConfirmDialog
+        {...(question || { title: "", text: "", confirmLabel: "" })}
+        open={question !== null}
+        onClose={() => setQuestion(null)}
+        onConfirm={() => { question.onConfirm(); setQuestion(null); }}
+      />
+      {notice}
     </div>
   );
 };
