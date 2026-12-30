@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
-import { Button, Snackbar } from "@mui/material";
 import apiUrl from "../config.js";
 import storeStorage from "../storeStorage";
 import { formatPrice, formatWhen } from "../format";
-import { sumOrders } from "./OrderManagement";
+import useNotice from "../hooks/useNotice";
+import { customerName, sumOrders } from "./OrderManagement";
 
 const SHOWN = 5; // כמה שורות מוצגות בכל רשימה. את השאר רואים במסך המלא
 
@@ -89,7 +89,7 @@ const TaskList = ({ title, items, moreLink, moreText, children }) =>
 const AdminToday = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState(null); // { text, undo }
+  const [noticeElement, notify] = useNotice();
   const [busyOrder, setBusyOrder] = useState(null);
 
   const load = useCallback(async () => {
@@ -112,18 +112,17 @@ const AdminToday = () => {
     setBusyOrder(order.invoice_id);
     try {
       await axios.put(`${apiUrl}/api/admin/orders/${order.invoice_id}/status`, { status }, authHeaders());
-      setNotice(status === "Paid"
-        ? { text: `הזמנה ${order.invoice_id} סומנה כשולמה`, undo: () => setStatus(order, "Pending") }
-        : { text: `הזמנה ${order.invoice_id} חזרה להמתנה` });
+      if (status === "Paid") notify(`הזמנה ${order.invoice_id} סומנה כשולמה`, () => setStatus(order, "Pending"));
+      else notify(`הזמנה ${order.invoice_id} חזרה להמתנה`);
     } catch (err) {
-      setNotice({ text: errorText(err) });
+      notify(errorText(err));
     }
     await load();
     setBusyOrder(null);
   };
 
   const stockSaved = async (text) => {
-    if (text) setNotice({ text });
+    if (text) notify(text);
     await load();
   };
 
@@ -160,7 +159,7 @@ const AdminToday = () => {
         {(order) => (
           <li className="task" key={order.invoice_id}>
             <div className="task-text">
-              <strong>{[order.first_name, order.last_name].filter(Boolean).join(" ") || "לקוח שנמחק"}</strong>
+              <Link to={`/adminPanel/orders?order=${order.invoice_id}`}>{customerName(order)}</Link>
               <span title={new Date(order.created_at).toLocaleString("he-IL")}>הזמנה {order.invoice_id}, {formatWhen(order.created_at)}</span>
             </div>
             <span className="task-price">{formatPrice(order.total_amount)}</span>
@@ -180,15 +179,7 @@ const AdminToday = () => {
         </p>
       )}
 
-      <Snackbar
-        open={notice !== null}
-        autoHideDuration={6000}
-        onClose={(event, reason) => { if (reason !== "clickaway") setNotice(null); }}
-        message={notice?.text}
-        action={notice?.undo && <Button size="small" sx={{ color: "inherit", textDecoration: "underline" }} onClick={notice.undo}>ביטול</Button>}
-        className="admin-notice"
-        dir="rtl"
-      />
+      {noticeElement}
     </div>
   );
 };

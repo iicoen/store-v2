@@ -1,22 +1,29 @@
-import React, { Fragment, useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import axios from "axios";
 import apiUrl from "../config.js";
-import {
-  Box, Button, MenuItem, Table, TableBody, TableCell, TableContainer, TableHead,
-  TablePagination, TableRow, TextField, Typography,
-} from "@mui/material";
+import ConfirmDialog from "./ConfirmDialog";
+import SidePanel from "./SidePanel";
+import useNotice from "../hooks/useNotice";
 import storeStorage from "../storeStorage";
+import { formatPrice, formatWhen } from "../format";
 
-const statusLabels = {
-  Pending: "ממתינה לתשלום",
-  Paid: "שולמה",
-  Canceled: "בוטלה",
+const STATUSES = {
+  Pending: { label: "ממתינה לתשלום", many: "ממתינות", tag: "tag tag-warning" },
+  Paid: { label: "שולמה", many: "שולמו", tag: "tag tag-success" },
+  Canceled: { label: "בוטלה", many: "בוטלו", tag: "tag" },
 };
+const PERIODS = [["all", "כל הזמן"], ["1", "היום"], ["7", "7 ימים"], ["30", "30 יום"], ["custom", "תאריכים אחרים"]];
 const NO_FILTERS = { search: "", status: "", from: "", to: "" };
+const PAGE = 25;
 
 const authHeaders = () => ({
   headers: { Authorization: `Bearer ${storeStorage.getItem("adminToken")}` },
 });
+const errorText = (error, fallback) => error.response?.data?.message || fallback;
+
+export const customerName = (order) => [order.first_name, order.last_name].filter(Boolean).join(" ") || "לקוח שנמחק";
+const fullDate = (value) => new Date(value).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
 
 // התאריך לפי השעון של המנהל, בפורמט של שדה תאריך: 2026-12-30
 export function toDateInput(value) {
@@ -48,27 +55,68 @@ export const sumOrders = (orders) =>
     .filter((order) => order.payment_status !== "Canceled")
     .reduce((sum, order) => sum + Math.round(Number(order.total_amount) * 100), 0) / 100;
 
-const OrderDetails = ({ order, items }) => (
-  <Box sx={{ padding: "10px", backgroundColor: "#f5f5f5", borderRadius: "5px" }}>
-    {items.map((item) => (
-      <Typography key={item.item_id}>
-        {item.product_name} - {item.quantity} יחידות, ₪{item.unit_price} ליחידה
-      </Typography>
-    ))}
-    <Typography sx={{ marginTop: 1 }}>טלפון: {order.phone || "לא נמסר"}</Typography>
-    <Typography>מייל: {order.email || "לא נמסר"}</Typography>
-    <Typography>כתובת למשלוח: {order.shipping_address || order.address || "לא נמסרה"}</Typography>
-  </Box>
-);
+const Status = ({ status }) => <span className={STATUSES[status]?.tag || "tag"}>{STATUSES[status]?.label || status}</span>;
 
-const OrderManagement = () => {
-  const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+const OrderDetails = ({ order, isBusy, onPaid, onPending, onCancel }) => {
+  const [items, setItems] = useState(null);
   const [error, setError] = useState("");
-  const [openOrder, setOpenOrder] = useState(null); // ההזמנה הפתוחה: { id, items }
+  const id = order.invoice_id;
+
+  useEffect(() => {
+    let isCurrent = true; // תשובה של הזמנה קודמת לא תוצג כאן
+    setItems(null);
+    setError("");
+    axios.get(`${apiUrl}/api/admin/orders/${id}/items`, authHeaders())
+      .then(({ data }) => isCurrent && setItems(data))
+      .catch((err) => isCurrent && setError(errorText(err, "שגיאה בטעינת פריטי ההזמנה")));
+    return () => { isCurrent = false; };
+  }, [id]);
+
+  return (
+    <>
+      <p className="panel-line"><Status status={order.payment_status} /> <span>{fullDate(order.created_at)}</span></p>
+
+      <h3>פריטים</h3>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!items && !error && <div role="status" aria-label="הפריטים נטענים"><div className="skeleton-line" /><div className="skeleton-line short" /></div>}
+      {items?.map((item) => (
+        <div className="row" key={item.item_id}>
+          <span>{item.product_name}{item.quantity > 1 && <small> {item.quantity} × {formatPrice(item.unit_price)}</small>}</span>
+          <span>{formatPrice(item.quantity * item.unit_price)}</span>
+        </div>
+      ))}
+      <div className="row row-total"><span>סה"כ</span><span>{formatPrice(order.total_amount)}</span></div>
+
+      <h3>לקוח</h3>
+      <dl className="panel-details">
+        <dt>שם</dt><dd>{customerName(order)}</dd>
+        <dt>טלפון</dt><dd>{order.phone ? <a dir="ltr" href={`tel:${order.phone.replace(/[^\d+]/g, "")}`}>{order.phone}</a> : "לא נמסר"}</dd>
+        <dt>מייל</dt><dd>{order.email ? <a dir="ltr" href={`mailto:${order.email}`}>{order.email}</a> : "לא נמסר"}</dd>
+        <dt>כתובת למשלוח</dt><dd>{order.shipping_address || order.address || "לא נמסרה"}</dd>
+      </dl>
+
+      {order.payment_status !== "Canceled" && (
+        <div className="panel-actions">
+          {order.payment_status === "Pending" && <button type="button" className="btn btn-main" disabled={isBusy} onClick={onPaid}>סימון כשולמה</button>}
+          {order.payment_status === "Paid" && <button type="button" className="btn" disabled={isBusy} onClick={onPending}>החזרה להמתנה לתשלום</button>}
+          <button type="button" className="btn btn-danger" disabled={isBusy} onClick={onCancel}>ביטול ההזמנה</button>
+        </div>
+      )}
+    </>
+  );
+};
+
+// ההזמנה הפתוחה נמצאת בכתובת (?order=12), ולכן אפשר להגיע אליה ישר מדף הפתיחה
+const OrderManagement = () => {
+  const [orders, setOrders] = useState(null); // null = עוד לא נטען
+  const [error, setError] = useState("");
   const [filters, setFilters] = useState(NO_FILTERS);
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [period, setPeriod] = useState("all");
+  const [shown, setShown] = useState(PAGE);
+  const [isBusy, setIsBusy] = useState(false);
+  const [isCanceling, setIsCanceling] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [notice, notify] = useNotice();
 
   const fetchOrders = useCallback(async () => {
     try {
@@ -76,9 +124,7 @@ const OrderManagement = () => {
       setOrders(response.data);
       setError("");
     } catch (err) {
-      setError(err.response?.data?.message || "שגיאה בטעינת ההזמנות");
-    } finally {
-      setIsLoading(false);
+      setError(errorText(err, "שגיאה בטעינת ההזמנות"));
     }
   }, []);
 
@@ -88,163 +134,124 @@ const OrderManagement = () => {
 
   const changeFilters = (changes) => {
     setFilters((current) => ({ ...current, ...changes }));
-    setPage(0);
+    setShown(PAGE);
   };
 
-  const showLastDays = (days) => {
+  const changePeriod = (value) => {
+    setPeriod(value);
+    if (value === "custom") return; // נשארים התאריכים שמוצגים, והמנהל משנה אותם
+    if (value === "all") return changeFilters({ from: "", to: "" });
     const start = new Date();
-    start.setDate(start.getDate() - (days - 1));
+    start.setDate(start.getDate() - (Number(value) - 1));
     changeFilters({ from: toDateInput(start), to: toDateInput(new Date()) });
   };
 
-  const toggleItems = async (orderId) => {
-    if (openOrder?.id === orderId) {
-      setOpenOrder(null);
-      return;
-    }
-    try {
-      const response = await axios.get(`${apiUrl}/api/admin/orders/${orderId}/items`, authHeaders());
-      setOpenOrder({ id: orderId, items: response.data });
-    } catch (err) {
-      alert(err.response?.data?.message || "שגיאה בטעינת פריטי ההזמנה");
-    }
+  const clearFilters = () => {
+    setPeriod("all");
+    changeFilters(NO_FILTERS);
   };
 
-  const updateStatus = async (orderId, status) => {
-    if (status === "Canceled" && !window.confirm("לבטל את ההזמנה? הפריטים יחזרו למלאי ואי אפשר לשחזר את ההזמנה.")) {
-      return;
-    }
+  const updateStatus = async (id, status) => {
+    setIsBusy(true);
     try {
-      await axios.put(`${apiUrl}/api/admin/orders/${orderId}/status`, { status }, authHeaders());
+      await axios.put(`${apiUrl}/api/admin/orders/${id}/status`, { status }, authHeaders());
+      if (status === "Paid") notify(`הזמנה ${id} סומנה כשולמה`, () => updateStatus(id, "Pending"));
+      else notify(status === "Canceled" ? `הזמנה ${id} בוטלה, והפריטים חזרו למלאי` : `הזמנה ${id} חזרה להמתנה`);
     } catch (err) {
-      alert(err.response?.data?.message || "שגיאה בעדכון ההזמנה");
+      notify(errorText(err, "ההזמנה לא עודכנה. נסה שוב."));
     }
-    fetchOrders();
+    await fetchOrders();
+    setIsBusy(false);
   };
+
+  if (!orders) {
+    return (
+      <div className="screen">
+        <h1>הזמנות</h1>
+        {error
+          ? <><p className="error" role="alert">{error}</p><button type="button" className="btn" onClick={fetchOrders}>ניסיון נוסף</button></>
+          : <div role="status" aria-label="ההזמנות נטענות">{[1, 2, 3, 4, 5].map((key) => <div className="task" key={key}><div className="skeleton-line" /></div>)}</div>}
+      </div>
+    );
+  }
+  if (orders.length === 0) {
+    return <div className="screen"><h1>הזמנות</h1><p>עדיין אין הזמנות. הזמנה חדשה תופיע כאן ובדף "היום".</p></div>;
+  }
 
   const visible = filterOrders(orders, filters);
-  // שינוי סטטוס יכול להוציא הזמנה מהסינון ולהשאיר פחות עמודים
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(visible.length / rowsPerPage) - 1));
+  const beforeStatus = filterOrders(orders, { ...filters, status: "" }); // המספרים שליד הסטטוסים
   const hasFilters = Object.values(filters).some(Boolean);
+  const open = orders.find((order) => String(order.invoice_id) === searchParams.get("order"));
+  const close = () => setSearchParams({}, { replace: true });
 
   return (
-    <div style={{ padding: "10px", fontSize: "0.9rem" }}>
-      <Typography variant="h5" gutterBottom>
-        ניהול הזמנות
-      </Typography>
+    <div className="screen">
+      <h1>הזמנות</h1>
+      {error && <p className="error" role="alert">{error}</p>}
 
-      {isLoading && <Typography>טוען נתונים...</Typography>}
-      {error && <Typography color="error">{error}</Typography>}
-      {!isLoading && !error && orders.length === 0 && <Typography>עדיין אין הזמנות.</Typography>}
+      <div className="filters">
+        <input
+          type="search"
+          className="text-input"
+          aria-label="לקוח, טלפון או מספר הזמנה"
+          placeholder="לקוח, טלפון או מספר הזמנה"
+          value={filters.search}
+          onChange={(event) => changeFilters({ search: event.target.value })}
+        />
+        <select className="text-input" aria-label="תקופה" value={period} onChange={(event) => changePeriod(event.target.value)}>
+          {PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {period === "custom" && [["from", "מתאריך"], ["to", "עד תאריך"]].map(([key, label]) => (
+          <label className="filter-date" key={key}>
+            {label}
+            <input type="date" className="text-input" value={filters[key]} onChange={(event) => changeFilters({ [key]: event.target.value })} />
+          </label>
+        ))}
+      </div>
+      <div className="chips">
+        {[["", "הכול"], ...Object.entries(STATUSES).map(([value, { many }]) => [value, many])].map(([value, label]) => (
+          <button type="button" className="chip" key={value} aria-pressed={filters.status === value} onClick={() => changeFilters({ status: value })}>
+            {label} {beforeStatus.filter((order) => !value || order.payment_status === value).length}
+          </button>
+        ))}
+      </div>
 
-      {orders.length > 0 && (
-        <>
-          <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.5, marginY: 2 }}>
-            <TextField
-              size="small"
-              label="לקוח, טלפון או מספר הזמנה"
-              value={filters.search}
-              onChange={(event) => changeFilters({ search: event.target.value })}
-              sx={{ minWidth: 230 }}
-            />
-            <TextField
-              select
-              size="small"
-              label="סטטוס"
-              value={filters.status}
-              onChange={(event) => changeFilters({ status: event.target.value })}
-              sx={{ minWidth: 150 }}
-            >
-              <MenuItem value="">כל הסטטוסים</MenuItem>
-              {Object.entries(statusLabels).map(([value, label]) => (
-                <MenuItem key={value} value={value}>{label}</MenuItem>
-              ))}
-            </TextField>
-            {[["from", "מתאריך"], ["to", "עד תאריך"]].map(([key, label]) => (
-              <TextField
-                key={key}
-                size="small"
-                type="date"
-                label={label}
-                value={filters[key]}
-                onChange={(event) => changeFilters({ [key]: event.target.value })}
-                InputLabelProps={{ shrink: true }}
-              />
-            ))}
-            <Button size="small" onClick={() => showLastDays(1)}>היום</Button>
-            <Button size="small" onClick={() => showLastDays(7)}>7 ימים</Button>
-            <Button size="small" onClick={() => showLastDays(30)}>30 יום</Button>
-            {hasFilters && <Button size="small" color="secondary" onClick={() => changeFilters(NO_FILTERS)}>ניקוי הסינון</Button>}
-          </Box>
+      <p className="list-summary">
+        {visible.length === 1 ? "הזמנה אחת" : `${visible.length} הזמנות`}, {formatPrice(sumOrders(visible))}
+        {filters.status !== "Canceled" && visible.some((order) => order.payment_status === "Canceled") && " בלי אלה שבוטלו"}
+        {hasFilters && <button type="button" className="link" onClick={clearFilters}>ניקוי הסינון</button>}
+      </p>
 
-          <Typography>
-            {visible.length} הזמנות, סה"כ ₪{sumOrders(visible).toFixed(2)} (בלי הזמנות שבוטלו)
-          </Typography>
-
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  {["הזמנה", "תאריך", "לקוח", "סכום", "סטטוס", ""].map((title) => (
-                    <TableCell key={title} sx={{ textAlign: "start" }}>{title}</TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {visible.slice(currentPage * rowsPerPage, (currentPage + 1) * rowsPerPage).map((order) => {
-                  const isOpen = openOrder?.id === order.invoice_id;
-                  return (
-                    <Fragment key={order.invoice_id}>
-                      <TableRow hover>
-                        <TableCell sx={{ textAlign: "start" }}>{order.invoice_id}</TableCell>
-                        <TableCell sx={{ textAlign: "start" }}>
-                          {new Date(order.created_at).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" })}
-                        </TableCell>
-                        <TableCell sx={{ textAlign: "start" }}>{order.first_name} {order.last_name}</TableCell>
-                        <TableCell sx={{ textAlign: "start" }}>₪{order.total_amount}</TableCell>
-                        <TableCell sx={{ textAlign: "start" }}>{statusLabels[order.payment_status] || order.payment_status}</TableCell>
-                        <TableCell sx={{ textAlign: "end", whiteSpace: "nowrap" }}>
-                          <Button size="small" onClick={() => toggleItems(order.invoice_id)} aria-expanded={isOpen}>
-                            {isOpen ? "הסתר פרטים" : "פרטים"}
-                          </Button>
-                          {order.payment_status === "Pending" && (
-                            <Button size="small" onClick={() => updateStatus(order.invoice_id, "Paid")}>סמן כשולמה</Button>
-                          )}
-                          {order.payment_status !== "Canceled" && (
-                            <Button size="small" color="error" onClick={() => updateStatus(order.invoice_id, "Canceled")}>
-                              בטל הזמנה
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                      {isOpen && (
-                        <TableRow>
-                          <TableCell colSpan={6} sx={{ textAlign: "start" }}>
-                            <OrderDetails order={order} items={openOrder.items} />
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-          {visible.length === 0 && <Typography sx={{ padding: 2 }}>לא נמצאו הזמנות שמתאימות לסינון.</Typography>}
-          <TablePagination
-            component="div"
-            count={visible.length}
-            page={currentPage}
-            rowsPerPage={rowsPerPage}
-            rowsPerPageOptions={[25, 50, 100]}
-            onPageChange={(event, nextPage) => setPage(nextPage)}
-            onRowsPerPageChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(0); }}
-            labelRowsPerPage="הזמנות בעמוד:"
-            labelDisplayedRows={({ from, to, count }) => `${from} עד ${to} מתוך ${count}`}
-            getItemAriaLabel={(type) => (type === "next" ? "לעמוד הבא" : "לעמוד הקודם")}
-          />
-        </>
+      {visible.length === 0 ? <p>אין הזמנות שמתאימות לסינון.</p> : (
+        <ul className="list">
+          {visible.slice(0, shown).map((order) => (
+            <li key={order.invoice_id}>
+              <button type="button" className="list-row" aria-haspopup="dialog" onClick={() => setSearchParams({ order: order.invoice_id })}>
+                <span className="list-main">
+                  <strong>{customerName(order)}</strong>
+                  <small title={fullDate(order.created_at)}>הזמנה {order.invoice_id}, {formatWhen(order.created_at)}</small>
+                </span>
+                <Status status={order.payment_status} />
+                <span className="list-price">{formatPrice(order.total_amount)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
+      {visible.length > shown && <button type="button" className="btn" onClick={() => setShown(shown + PAGE)}>הצגת עוד ({visible.length - shown})</button>}
+
+      <SidePanel title={open && `הזמנה ${open.invoice_id}`} open={Boolean(open)} onClose={close}>
+        {open && <OrderDetails order={open} isBusy={isBusy} onPaid={() => updateStatus(open.invoice_id, "Paid")} onPending={() => updateStatus(open.invoice_id, "Pending")} onCancel={() => setIsCanceling(true)} />}
+      </SidePanel>
+      <ConfirmDialog
+        open={isCanceling && Boolean(open)}
+        title={open ? `לבטל את הזמנה ${open.invoice_id}?` : ""}
+        text="הפריטים יחזרו למלאי. אי אפשר לשחזר הזמנה שבוטלה."
+        confirmLabel="ביטול ההזמנה"
+        onClose={() => setIsCanceling(false)}
+        onConfirm={() => { setIsCanceling(false); updateStatus(open.invoice_id, "Canceled"); }}
+      />
+      {notice}
     </div>
   );
 };

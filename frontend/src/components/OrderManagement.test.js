@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import axios from 'axios';
 import OrderManagement, { filterOrders, sumOrders, toDateInput } from './OrderManagement';
 
@@ -37,16 +38,49 @@ test('הסכום לא כולל הזמנות שבוטלו', () => {
   expect(sumOrders(orders)).toBe(30.3);
 });
 
-test('המסך מסנן, פותח פרטים ומנקה את הסינון', async () => {
-  const client = axios.default ?? axios;
-  jest.spyOn(client, 'get').mockImplementation(async (url) => ({
-    data: url.endsWith('/items') ? [{ item_id: 1, product_name: 'כוס', quantity: 2, unit_price: '5.05' }] : orders,
+const setup = (path = '/adminPanel/orders') => {
+  let data = orders;
+  jest.spyOn(axios, 'get').mockImplementation(async (url) => ({
+    data: url.endsWith('/items') ? [{ item_id: 1, product_name: 'כוס', quantity: 2, unit_price: '5.05' }] : data,
   }));
-  render(<OrderManagement />);
+  const put = jest.spyOn(axios, 'put').mockImplementation(async (url, { status }) => {
+    data = data.map((order) => (url.includes(`/${order.invoice_id}/`) ? { ...order, payment_status: status } : order));
+    return { data: {} };
+  });
+  render(<MemoryRouter initialEntries={[path]}><OrderManagement /></MemoryRouter>);
+  return put;
+};
+
+test('המסך מסנן, פותח פרטים ומנקה את הסינון', async () => {
+  setup();
   fireEvent.change(await screen.findByLabelText('לקוח, טלפון או מספר הזמנה'), { target: { value: 'דנה' } });
   expect(screen.queryByText('יוסי כהן')).toBeNull();
-  fireEvent.click(screen.getByText('פרטים'));
-  expect(await screen.findByText(/כוס - 2 יחידות/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /דנה לוי/ }));
+  const panel = await screen.findByRole('dialog', { name: 'הזמנה 12' });
+  expect(await within(panel).findByText('כוס')).toBeInTheDocument();
+  expect(within(panel).getByRole('link', { name: '050-1234567' })).toHaveAttribute('href', 'tel:0501234567');
+  fireEvent.click(within(panel).getByRole('button', { name: 'סגירה' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByText('ניקוי הסינון'));
-  await waitFor(() => expect(screen.getByText('יוסי כהן')).toBeInTheDocument());
+  expect(await screen.findByText('יוסי כהן')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'בוטלו 1' }));
+  expect(screen.getByText('לקוח שנמחק')).toBeInTheDocument();
+  expect(screen.queryByText('יוסי כהן')).toBeNull();
+});
+
+test('הזמנה מהכתובת: תשלום בלחיצה, וביטול רק אחרי אישור', async () => {
+  const put = setup('/adminPanel/orders?order=12');
+  fireEvent.click(await screen.findByRole('button', { name: 'סימון כשולמה' }));
+  expect(await screen.findByText('הזמנה 12 סומנה כשולמה')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'ביטול ההזמנה' })).toBeEnabled());
+
+  expect(screen.getByRole('button', { name: 'החזרה להמתנה לתשלום' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'ביטול ההזמנה' }));
+  const question = await screen.findByRole('dialog', { name: 'לבטל את הזמנה 12?' });
+  expect(put).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(question).getByRole('button', { name: 'ביטול ההזמנה' }));
+  expect(await screen.findByText(/הזמנה 12 בוטלה/)).toBeInTheDocument();
+  expect(put.mock.calls.map(([, body]) => body.status)).toEqual(['Paid', 'Canceled']);
+  // גם חלון השאלה נסגר, עם אנימציה, ולכן מחכים מעט יותר
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'ביטול ההזמנה' })).toBeNull(), { timeout: 4000 });
 });
